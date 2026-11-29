@@ -66,6 +66,14 @@ run(path.join(BT, 'zipalign'), ['-f', '-p', '4', path.join(B, 'app.unaligned.apk
 
 step('sign');
 const ks = process.env.APK_KEYSTORE || path.join(OFF, 'heynav-test.keystore');
+// The signing key lives in the project's Cloudflare KV (key build:apk-keystore), so every build, in
+// any environment, signs with the same key and installs as an update over the app on the phone.
+if (!fs.existsSync(ks)) {
+  try {
+    const b64 = execFileSync('npx', ['wrangler', 'kv', 'key', 'get', 'build:apk-keystore', '--namespace-id=24c52f6fd89b4f5ab1f505ba37424c9d', '--remote'], { cwd: ROOT, maxBuffer: 1e6 }).toString().trim();
+    if (b64.length > 100) fs.writeFileSync(ks, Buffer.from(b64, 'base64'));
+  } catch { console.warn('signing key not found in KV: a new one will be made (the phone must uninstall the old app once)'); }
+}
 if (!fs.existsSync(ks)) run('keytool', ['-genkeypair', '-keystore', ks, '-alias', 'heynav', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000', '-storepass', 'heynav-test', '-keypass', 'heynav-test', '-dname', 'CN=HeyNav test build']);
 const apk = path.join(OUT, 'HeyNav.apk');
 run(path.join(BT, 'apksigner'), ['sign', '--ks', ks, '--ks-pass', 'pass:heynav-test', '--key-pass', 'pass:heynav-test', '--out', apk, path.join(B, 'app.aligned.apk')]);
