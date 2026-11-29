@@ -214,3 +214,34 @@ describe('server', () => {
     expect(r.status).toBe(429);
   });
 });
+
+describe('off-route detection is patient', () => {
+  // a straight 2 km road, north from Tel Aviv
+  const line: [number, number][] = [];
+  for (let i = 0; i <= 200; i++) line.push([34.78, 32.08 + i * 0.0001]);
+  const route = { geometry: line, distance: 2200, duration: 200, steps: [
+    { type: 'depart', name: '', distance: 2200, duration: 200, start: 0, text: 'Go', speak: true, icon: 'straight' },
+    { type: 'arrive', name: '', distance: 0, duration: 0, start: 2200, text: 'Arrive', speak: true, icon: 'arrive' },
+  ] };
+  const off = (m: number): [number, number] => [34.78 + m / 94000, 32.085];
+  it('standing still with GPS drift never reroutes', () => {
+    const t = core.tracker(route as never, 'en');
+    t.update({ pos: [34.78, 32.081], accuracy: 10, speed: 10, heading: 0, time: 0 });
+    let r = false;
+    for (let i = 0; i < 20; i++) r = r || t.update({ pos: off(70), accuracy: 20, speed: 0.3, heading: null, time: i }).reroute;
+    expect(r).toBe(false);
+  });
+  it('starting 80 m from the road (car park) does not reroute while the car drives to it', () => {
+    const t = core.tracker(route as never, 'en');
+    let r = false;
+    for (let m = 80; m > 0; m -= 8) r = r || t.update({ pos: [34.78 + m / 94000, 32.0801], accuracy: 10, speed: 5, heading: 270, time: m }).reroute;
+    expect(r).toBe(false);
+  });
+  it('really leaving the route still reroutes', () => {
+    const t = core.tracker(route as never, 'en');
+    t.update({ pos: [34.78, 32.081], accuracy: 10, speed: 10, heading: 0, time: 0 });
+    let r = false;
+    for (let m = 50; m < 400 && !r; m += 40) r = t.update({ pos: off(m), accuracy: 10, speed: 12, heading: 90, time: m }).reroute;
+    expect(r).toBe(true);
+  });
+});

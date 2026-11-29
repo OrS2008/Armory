@@ -118,7 +118,9 @@ export function buildValhallaRoute(trip: VTrip, lang: Lang): Route {
       }
       let icon = ICON[m.type] ?? 'straight';
       if (m.type === 26 && m.roundabout_exit_count) icon = `roundabout-${Math.min(4, m.roundabout_exit_count)}`;
-      const text = (m.verbal_pre_transition_instruction || m.instruction || '').replace(/\.\s*$/, '').trim();
+      // Valhalla's spoken text adds the next manoeuvre ("… . Then turn left onto Y"); the guidance
+      // engine already says what comes next, so keep only this one (else it is said twice).
+      const text = (m.verbal_pre_transition_instruction || m.instruction || '').replace(/\.\s+(?:then\b|לאחר מכן)[\s\S]*$/i, '').replace(/\.\s*$/, '').trim();
       steps.push({
         type: arrive ? 'arrive' : depart ? 'depart' : 'turn',
         name: m.street_names?.[0] ?? '', distance: end - start, duration: m.time, start,

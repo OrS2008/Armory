@@ -2,6 +2,13 @@ package il.heynav.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.location.LocationManager;
+import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import org.json.JSONObject;
+import java.util.ArrayList;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -33,6 +40,8 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private volatile boolean ttsReady;
     private int utterance;
+    private boolean askedGps, wentToSettings;
+    static final int LISTEN = 7;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -77,6 +86,59 @@ public class MainActivity extends Activity {
         if (state != null) web.restoreState(state); else web.loadUrl(SITE);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (wentToSettings) {
+            // back from the location settings: let the page start the GPS again
+            wentToSettings = false;
+            web.evaluateJavascript("window.__hnGpsRetry&&__hnGpsRetry()", null);
+        } else checkGps();
+    }
+
+    /** Location switched off on the phone: offer to turn it on (once per launch). */
+    private void checkGps() {
+        if (askedGps) return;
+        LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (lm == null || lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) return;
+        askedGps = true;
+        boolean he = !"en".equals(Locale.getDefault().getLanguage());
+        new AlertDialog.Builder(this)
+            .setTitle(he ? "המיקום כבוי" : "Location is off")
+            .setMessage(he ? "כדי לנווט צריך את המיקום (GPS). להפעיל אותו עכשיו?" : "Navigation needs your location (GPS). Turn it on now?")
+            .setPositiveButton(he ? "הפעל מיקום" : "Turn on", (d, w) -> openLocationSettings())
+            .setNegativeButton(he ? "לא עכשיו" : "Not now", null)
+            .show();
+    }
+
+    private void openLocationSettings() {
+        wentToSettings = true;
+        try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); } catch (Exception e) { wentToSettings = false; }
+    }
+
+    /** The phone's speech recognizer, for saying where to go (Android's WebView has no Web Speech). */
+    private void listen(String lang) {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "he".equals(lang) ? "he-IL" : "en-US");
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "he".equals(lang) ? "לאן נוסעים?" : "Where to?");
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        try { startActivityForResult(i, LISTEN); }
+        catch (ActivityNotFoundException e) { web.evaluateJavascript("window.__hnHeard&&__hnHeard('', 'none')", null); }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != LISTEN) return;
+        String text = "";
+        if (result == RESULT_OK && data != null) {
+            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) text = r.get(0);
+        }
+        web.evaluateJavascript("window.__hnHeard&&__hnHeard(" + JSONObject.quote(text) + ", " + JSONObject.quote(text.isEmpty() ? "cancel" : "") + ")", null);
+    }
+
     /** No internet when opening: say so in the phone's language, with a button to try again. */
     private void showOffline() {
         boolean he = !"en".equals(Locale.getDefault().getLanguage());
@@ -97,7 +159,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         // the page asked for the location before it was allowed: start it again now that it is
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) web.reload();
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) { web.reload(); checkGps(); }
     }
 
     @Override
@@ -127,6 +189,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void stop() {
             if (tts != null) tts.stop();
+        }
+
+        @JavascriptInterface
+        public void listen(String lang) {
+            runOnUiThread(() -> MainActivity.this.listen(lang));
+        }
+
+        @JavascriptInterface
+        public void openLocationSettings() {
+            runOnUiThread(MainActivity.this::openLocationSettings);
         }
     }
 }

@@ -102,3 +102,17 @@ describe('driver reports', () => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+import { buildValhallaRoute as bvr } from '../src/valhalla';
+describe('Valhalla spoken text', () => {
+  it('drops the "Then …" Valhalla adds, so the next turn is not said twice', () => {
+    const shape = '_c`|@_c`|@_ibE?'; // two points
+    const trip = { summary: { length: 1, time: 60 }, legs: [{ shape, maneuvers: [
+      { type: 2, instruction: 'Drive west on Arlozorov.', verbal_pre_transition_instruction: 'Drive west on Arlozorov. Then Turn left onto Ibn Gabirol.', begin_shape_index: 0, end_shape_index: 1, length: 1, time: 60 },
+      { type: 4, instruction: 'You have arrived.', begin_shape_index: 1, end_shape_index: 1, length: 0, time: 0 },
+    ] }] };
+    const he = { ...trip, legs: [{ ...trip.legs[0]!, maneuvers: [{ ...trip.legs[0]!.maneuvers[0]!, verbal_pre_transition_instruction: 'סע מערבה על ארלוזורוב. לאחר מכן פנה שמאלה אל אבן גבירול.' }, trip.legs[0]!.maneuvers[1]!] }] };
+    expect(bvr(trip as never, 'en').steps[0]!.text).toBe('Drive west on Arlozorov');
+    expect(bvr(he as never, 'he').steps[0]!.text).toBe('סע מערבה על ארלוזורוב');
+  });
+});

@@ -14,6 +14,10 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(B + '/');
   await p.waitForFunction(() => document.querySelector('#gps').classList.contains('bad'), null, { timeout: 40000 });
+  // no location: HeyNav asks to turn it on; the driver says "not now" and picks a place by hand
+  await p.waitForSelector('#gpssheet:not([hidden])', { timeout: 10000 });
+  ok('asks to turn location on', true);
+  await p.click('#gpssheet [data-close].btn');
   ok('no-location message shown', true, await p.textContent('#gps'));
 
   // 1) destination first: the app asks where you are

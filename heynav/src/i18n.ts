@@ -237,7 +237,7 @@ const he = {
   voice_full: "מלא",
   voice_less: "פחות דיבורים",
   voice_off: "כבוי",
-  voice_sub: "\"פחות דיבורים\": רק פניות, מצלמות, משטרה, תאונות וחסימות",
+  voice_sub: "פחות דיבורים: פניות, מצלמות, משטרה, תאונות וחסימות. רק התראות: בלי הנחיות פנייה",
   limits: "מהירות מותרת",
   limits_sub: "תמרור ליד מד המהירות (לפי TomTom, ובהשלמה OpenStreetMap)",
   tol: "התראת מהירות",
@@ -262,6 +262,14 @@ const he = {
   r6_north: "ועוד הקטע הצפוני מעין תות, שנגבה בנפרד",
   r6_note: "תעריף לרכב פרטי מ-{0}, כולל מע״מ",
   r6_short: "כביש 6 מ-₪{0}",
+  voice_alerts: "רק התראות",
+  gps_title: "המיקום כבוי",
+  gps_off: "כדי לנווט צריך את המיקום של הטלפון. הפעל את המיקום (GPS) ונמשיך מאיפה שעצרנו.",
+  gps_denied: "HeyNav לא קיבל הרשאה למיקום. אשר גישה למיקום בהגדרות (של האפליקציה או של הדפדפן) ונסה שוב.",
+  gps_open: "הפעל מיקום",
+  gps_retry: "נסה שוב",
+  gps_later: "לא עכשיו",
+  mic_nothing: "לא שמעתי כלום. נסה שוב.",
 };
 export type Key = keyof typeof he;
 
@@ -502,7 +510,7 @@ const en: Record<Key, string> = {
   voice_full: "Full",
   voice_less: "Less chatty",
   voice_off: "Off",
-  voice_sub: "\"Less chatty\": only turns, cameras, police, accidents and closures",
+  voice_sub: "Less chatty: turns, cameras, police, accidents and closures. Alerts only: no turn directions",
   limits: "Speed limit",
   limits_sub: "A sign by the speedometer (from TomTom, with OpenStreetMap filling the gaps)",
   tol: "Speeding warning",
@@ -527,6 +535,14 @@ const en: Record<Key, string> = {
   r6_north: "plus the northern part from Ein Tut, tolled separately",
   r6_note: "Private car tariff from {0}, incl. VAT",
   r6_short: "Hwy 6 from ₪{0}",
+  voice_alerts: "Alerts only",
+  gps_title: "Location is off",
+  gps_off: "Navigation needs your phone’s location. Turn location (GPS) on and we’ll carry on.",
+  gps_denied: "HeyNav isn’t allowed to use your location. Allow it in the settings (of the app or the browser) and try again.",
+  gps_open: "Turn on location",
+  gps_retry: "Try again",
+  gps_later: "Not now",
+  mic_nothing: "I didn’t hear anything. Try again.",
 };
 
 export const dict = (lang: Lang) => (lang === 'he' ? he : en);

@@ -134,6 +134,8 @@ export function navCore() {
     const said = new Set<string>();
     let lastSeg = 0;
     let offCount = 0;
+    let joined = false;      // the car has been on the route at least once
+    let firstOffset = -1;    // how far from the route the drive started
     let lastBearing = line.length > 1 ? bearing(line[0]!, line[1]!) : 0;
     let arrived = false;
     const and = lang === 'he' ? 'ואז' : 'then';
@@ -159,7 +161,17 @@ export function navCore() {
       }
       const tolerance = Math.max(35, Math.min(80, fix.accuracy * 1.5));
       const onRoute = pr.offset <= tolerance;
-      if (onRoute) { lastSeg = pr.seg; offCount = 0; } else if (fix.accuracy <= 60) offCount++;
+      // Off the route counts only when it can mean something: a usable fix, the car actually moving
+      // (GPS drifts while standing at a light or in a car park), and, before the car has first
+      // joined the route (a drive often starts in a car park or a building away from the road),
+      // only when it is clearly heading somewhere else.
+      if (firstOffset < 0) firstOffset = pr.offset;
+      if (onRoute) { lastSeg = pr.seg; offCount = 0; joined = true; }
+      else {
+        const moving = fix.speed == null || fix.speed > 1.5;
+        const leaving = joined || pr.offset > Math.max(150, firstOffset + 100);
+        if (fix.accuracy <= 60 && moving && leaving) offCount++;
+      }
 
       const along = onRoute ? pr.along : cum[lastSeg] ?? 0;
       let step = 0;

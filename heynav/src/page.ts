@@ -285,6 +285,11 @@ body.nav #speedo{bottom:calc(122px + env(safe-area-inset-bottom))}
 /* Highway 6 cost in the route preview */
 .r6{margin-top:8px;display:grid;gap:6px;padding:10px 12px;border-radius:14px;background:var(--field)}
 .r6h{font-weight:600;color:var(--fg)}.r6p{display:flex;flex-wrap:wrap;gap:6px}.r6p .pc span{font-size:.75rem}
+/* the voice menu above the driving bar */
+#voicepop{z-index:21;bottom:calc(92px + env(safe-area-inset-bottom));inset-inline-start:14px;padding:6px;display:grid;gap:4px;min-width:200px;background:var(--glass2)}
+#voicepop button{all:unset;cursor:pointer;display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:12px;font-weight:500}
+#voicepop button i{font-style:normal;font-size:20px}#voicepop button[aria-checked=true]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+@media (max-width:600px){#voicepop{inset-inline-start:8px;bottom:calc(84px + env(safe-area-inset-bottom))}}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 
@@ -544,7 +549,7 @@ function setCar(pos,bearing,arrow){
 let stop=null,stopMarker=null,mode='browse',fix=null,dest=null,route=null,trk=null,follow=true,muted=store.get('hn_muted',false),sim=null,lastReroute=0,rerouting=false,lastProg=null,firstFix=true,wake=null;
 const show=(id,on)=>{$(id).hidden=!on;};
 function setMode(m){mode=m;if(typeof poiMode==='function'&&map.isStyleLoaded())poiMode();document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
-  show('#banner',m==='nav');show('#navbar',m==='nav');show('#openfuel',m==='nav');show('#simb',m==='nav'&&!!sim);if(m!=='nav')show('#recenter',false);if(m==='browse')show('#arrived',false);}
+  show('#banner',m==='nav');if(m!=='nav')show('#voicepop',false);show('#navbar',m==='nav');show('#openfuel',m==='nav');show('#simb',m==='nav'&&!!sim);if(m!=='nav')show('#recenter',false);if(m==='browse')show('#arrived',false);}
 
 // ---------- GPS
 function gpsLine(f){const g=$('#gps');if(!f){return;}speedo(f);
@@ -579,9 +584,18 @@ let watchId=null;
 function startGps(){if(!('geolocation' in navigator)){gpsErr();return;}
   watchId=navigator.geolocation.watchPosition(p=>{if(sim)return;const c=p.coords;if(fix&&fix.manual&&!(c.accuracy<=100))return;
     gpsDenied=false;onFix({pos:[c.longitude,c.latitude],accuracy:c.accuracy||999,speed:c.speed,heading:(c.heading!=null&&!isNaN(c.heading))?c.heading:null,time:p.timestamp});},
-    e=>{if(!fix||fix.manual)gpsErr();},{enableHighAccuracy:true,maximumAge:2000,timeout:30000});}
+    e=>{if(!fix||fix.manual)gpsErr(e);},{enableHighAccuracy:true,maximumAge:2000,timeout:30000});}
 let gpsDenied=false;
-function gpsErr(){gpsDenied=true;if(fix&&fix.manual)return;const g=$('#gps');g.className='bad';g.textContent=L.no_geo;}
+function gpsErr(e){gpsDenied=true;if(fix&&fix.manual)return;const g=$('#gps');g.className='bad';g.textContent=L.no_geo;
+  // ask once per visit: location switched off on the phone, or not allowed for HeyNav
+  if(gpsAsked)return;gpsAsked=true;const denied=e&&e.code===1;
+  $('#gpstx').textContent=denied?L.gps_denied:L.gps_off;
+  $('#gpson').textContent=window.HNAndroid&&HNAndroid.openLocationSettings?L.gps_open:L.gps_retry;
+  openSheet('#gpssheet');}
+let gpsAsked=false;
+$('#gpson').onclick=()=>{closeSheets();if(window.HNAndroid&&HNAndroid.openLocationSettings){try{HNAndroid.openLocationSettings();}catch(e){}}else useGps();};
+// the Android app calls this when the driver comes back from the location settings
+window.__hnGpsRetry=()=>{if(fix&&!fix.manual)return;gpsAsked=false;useGps();};
 
 // ---------- manual location: for when GPS is off, denied or wrong
 let picking=false,pendingDest=null;
@@ -733,12 +747,21 @@ function pickVoice(){const vs=(window.speechSynthesis&&speechSynthesis.getVoices
   voice=vs.find(v=>want.some(w=>v.lang.toLowerCase().replace('_','-').startsWith(w)))||null;}
 if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}
 const less=()=>opts.chatty==='less';
+const alertsOnly=()=>opts.chatty==='alerts';
 // Stop talking. The Android app has no Web Speech (its own voice is behind HNAndroid), so never assume either.
 function hush(){try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}try{if(window.HNAndroid&&HNAndroid.stop)HNAndroid.stop();}catch(e){}}
-function say(text){if(text&&!muted&&window.HNAndroid){try{HNAndroid.say(text,LANG);}catch(e){}return;}
+// kind: 'turn' (directions) or 'alert' (cameras, police, hazards). "Alerts only" drops the directions.
+function say(text,kind){if(alertsOnly()&&kind!=='alert')return;
+  if(text&&!muted&&window.HNAndroid){try{HNAndroid.say(text,LANG);}catch(e){}return;}
   if(!text||muted||!window.speechSynthesis)return;try{const u=new SpeechSynthesisUtterance(text);u.lang=LANG==='he'?'he-IL':'en-US';if(voice)u.voice=voice;u.rate=1;speechSynthesis.speak(u);}catch(e){}}
-function muteBtn(){if(muted)hush();$('#mute').textContent=muted?'🔇':'🔊';$('#mute').setAttribute('aria-label',muted?L.unmute:L.mute);}
-$('#mute').onclick=()=>{muted=!muted;store.set('hn_muted',muted);muteBtn();if(muted)hush();};muteBtn();
+const voiceMode=()=>muted?'off':opts.chatty==='alerts'?'alerts':'full';
+function muteBtn(){const m=voiceMode();if(m==='off')hush();$('#mute').textContent=m==='off'?'🔇':m==='alerts'?'🔔':'🔊';$('#mute').setAttribute('aria-label',L.voice+': '+L['voice_'+m]);
+  document.querySelectorAll('[data-vm]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.vm===m)));}
+function setVoice(m){muted=m==='off';if(m!=='off')opts.chatty=m;store.set('hn_muted',muted);store.set('hn_opts',opts);if(m==='alerts')hush();muteBtn();if(typeof optBtns==='function'&&!$('#setsheet').hidden)optBtns();}
+// the voice button opens a small menu: everything, alerts only, or off
+$('#mute').onclick=(e)=>{e.stopPropagation();const v=$('#voicepop');v.hidden=!v.hidden;muteBtn();};
+document.querySelectorAll('[data-vm]').forEach(b=>b.onclick=()=>{setVoice(b.dataset.vm);$('#voicepop').hidden=true;toast(L.voice+': '+L['voice_'+b.dataset.vm]);});
+document.addEventListener('click',(e)=>{const v=$('#voicepop');if(!v.hidden&&!v.contains(e.target)&&e.target!==$('#mute'))v.hidden=true;});muteBtn();
 
 // ---------- guidance
 async function wakeOn(){try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen');}catch(e){}}
@@ -768,14 +791,14 @@ function guide(f){const p=trk.update(f);lastProg=p;setCar(p.snapped,p.bearing,tr
   if(camW){const c=camW.update(p.along,f.speed);const bc=$('#bcam');
     if(c.next&&c.dist<=1000){bc.hidden=false;bc.textContent='';const lim=document.createElement('span');lim.className='lim';lim.textContent=c.next.cam.limit||'📷';
       const tx=document.createElement('span');tx.textContent=NAVCORE.cameraName(c.next.cam.kind,LANG)+' · '+NAVCORE.shortDistance(c.dist,LANG);bc.append(lim,tx);camLim=c.next.cam.limit||null;}else{bc.hidden=true;camLim=null;}
-    if(c.say)say(c.say);}
+    if(c.say)say(c.say,'alert');}
   // the posted limit here (a camera's own limit wins while it is close)
   if(opts.limits){roadLim=limitAt(p.along);if(!limBusy&&trk.cum[trk.cum.length-1]-1>limUntil&&p.along>limUntil-15000)loadLimits();}else roadLim=null;
   limitNow=camLim||roadLim;showLim();
   show('#openpark',p.remaining<2500&&!p.arrived);
   shareTick(false);
   // accidents and closures on the road ahead
-  for(const it of incs){if(it.along==null||incSaid.has(it))continue;const d=it.along-p.along;if(d>0&&d<1500){incSaid.add(it);say(F(L.inc_ahead,incName(it.kind),NAVCORE.spokenDistance(d,LANG)));}}
+  for(const it of incs){if(it.along==null||incSaid.has(it))continue;const d=it.along-p.along;if(d>0&&d<1500){incSaid.add(it);say(F(L.inc_ahead,incName(it.kind),NAVCORE.spokenDistance(d,LANG)),'alert');}}
   reportAlerts(p);
   if(Date.now()-lastNames>20000){lastNames=Date.now();relocalize();}
   if(TRAFFIC_TIMES&&!sim&&!checking&&Date.now()-lastCheck>240000)checkFaster(f,p);
@@ -858,7 +881,7 @@ for(const k of ['highways','unpaved'])$('#o-'+k).onclick=()=>{opts[k]=!opts[k];s
 $('#o-limits').onclick=()=>{opts.limits=!opts.limits;saveOpts();optBtns();if(!opts.limits){roadLim=null;limitNow=camLim;showLim();}else if(route&&trk)loadLimits();};
 $('#o-chime').onclick=()=>{opts.chime=!opts.chime;saveOpts();optBtns();if(opts.chime)chime();};
 $('#xpclear').onclick=()=>{opts.xp=[];saveOpts();optBtns();toast(L.saved);};
-document.querySelectorAll('[data-voice]').forEach(b=>b.onclick=()=>{const v=b.dataset.voice;muted=v==='off';if(v!=='off')opts.chatty=v;store.set('hn_muted',muted);saveOpts();muteBtn();optBtns();});
+document.querySelectorAll('[data-voice]').forEach(b=>b.onclick=()=>{const v=b.dataset.voice==='less'?'less':b.dataset.voice;muted=v==='off';if(v!=='off')opts.chatty=v;store.set('hn_muted',muted);saveOpts();muteBtn();optBtns();});
 document.querySelectorAll('[data-tol]').forEach(b=>b.onclick=()=>{opts.tol=+b.dataset.tol;saveOpts();optBtns();});
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{opts.view=b.dataset.view;saveOpts();optBtns();if(opts.view!=='3d')map.easeTo({pitch:0,duration:600});});
 for(const [id,k] of [['#o-tolls','tolls'],['#o-areas','areas']])$(id).onclick=()=>{opts[k]=!opts[k];store.set('hn_opts',opts);optBtns();if(map.getLayer('areas-fill'))map.setLayoutProperty('areas-fill','visibility','visible');};
@@ -901,7 +924,7 @@ function placeReports(){if(!route||!trk)return;for(const r of reps){const pr=NAV
 function reportAlerts(p){const chip=$('#alertchip');let near=null;
   for(const r of reps){if(r.along==null)continue;const d=r.along-p.along;
     if(d>0&&d<1200&&(!near||d<near.d))near={r,d};
-    if(d>0&&d<900&&!repSaid.has(r.id)){repSaid.add(r.id);if(!less()||LOUD.has(r.kind))say(F(L.rep_ahead,L['rep_'+r.kind],NAVCORE.spokenDistance(d,LANG)));}
+    if(d>0&&d<900&&!repSaid.has(r.id)){repSaid.add(r.id);if(!less()||LOUD.has(r.kind))say(F(L.rep_ahead,L['rep_'+r.kind],NAVCORE.spokenDistance(d,LANG)),'alert');}
     if(d<-30&&d>-200&&!repAsked.has(r.id)){repAsked.add(r.id);if(!less())askStill(r);}}
   if(near){chip.hidden=false;chip.textContent='';const i=document.createElement('i');i.textContent=REP_ICON[near.r.kind];const s=document.createElement('span');s.textContent=L['rep_'+near.r.kind]+' · '+NAVCORE.shortDistance(near.d,LANG)+' · '+ago(near.r.t);chip.append(i,s);}
   else chip.hidden=true;}
@@ -1102,9 +1125,21 @@ $('#wgo').onclick=()=>{const v=$('#wtime').value;if(!/^\d\d:\d\d/.test(v))return
 $('#wnow').onclick=()=>{when=null;closeSheets();planRoute();};
 
 // ---------- voice search (where the browser offers it)
-{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(SR){$('#mic').hidden=false;$('#mic').onclick=()=>{try{const r=new SR();r.lang=LANG==='he'?'he-IL':'en-US';r.interimResults=false;r.maxAlternatives=1;$('#mic').classList.add('on');
-    r.onresult=(e)=>{const t=e.results[0][0].transcript;$('#q').value=t;doSearch(t);};r.onerror=()=>toast(L.mic_failed,true);r.onend=()=>$('#mic').classList.remove('on');r.start();}catch(e){toast(L.mic_failed,true);}};}}
+{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const NATIVE=!!(window.HNAndroid&&HNAndroid.listen);let rec=null,recT=0;
+  const micOff=()=>{$('#mic').classList.remove('on');$('#mic').setAttribute('aria-pressed','false');clearTimeout(recT);rec=null;};
+  const heard=(t)=>{micOff();if(t){$('#q').value=t;doSearch(t);}};
+  // the Android app's own speech recognizer answers here (err: 'none' = no recognizer on the phone, 'cancel' = closed)
+  window.__hnHeard=(t,err)=>{heard(t);if(!t&&err==='none')toast(L.mic_failed,true);};
+  if(SR||NATIVE){$('#mic').hidden=false;$('#mic').onclick=()=>{
+    if($('#mic').classList.contains('on')){try{rec&&rec.abort();}catch(e){}micOff();return;} // tap again = stop
+    $('#mic').classList.add('on');$('#mic').setAttribute('aria-pressed','true');
+    if(NATIVE){try{HNAndroid.listen(LANG);}catch(e){micOff();toast(L.mic_failed,true);}return;}
+    try{rec=new SR();rec.lang=LANG==='he'?'he-IL':'en-US';rec.interimResults=false;rec.maxAlternatives=1;
+      rec.onresult=(e)=>heard(e.results[0][0].transcript);
+      rec.onerror=(e)=>{const er=e&&e.error;micOff();if(er==='no-speech')toast(L.mic_nothing);else if(er!=='aborted')toast(L.mic_failed,true);};
+      rec.onend=micOff;rec.start();
+      recT=setTimeout(()=>{try{rec&&rec.stop();}catch(e){}micOff();},10000); // some browsers (Brave) never answer: give up after 10 s
+    }catch(e){micOff();toast(L.mic_failed,true);}};}}
 
 // ---------- test drive (kept for automated checks only; no button): moves along the route as if driving, through the same guidance code
 function startSim(){const cum=NAVCORE.cumulative(route.geometry);sim={along:0,cum,timer:setInterval(simTick,1000)};}
@@ -1182,8 +1217,13 @@ export function appPage(lang: Lang, origin: string) {
 </section>
 <section id="navbar" class="hud br" hidden>
   <div id="eta"><b id="etaA">--:--</b><span>${t.arrive_at}</span><b id="etaT" style="font-size:1.4rem;color:var(--fg)"></b><b id="etaD" style="font-size:1.4rem;color:var(--fg)"></b></div>
-  <button class="btn" id="mute" type="button"></button><button class="btn" id="share" type="button" aria-label="${t.share}">📤</button><button class="btn" id="overview" type="button" aria-label="${t.overview}">⤢</button><button class="btn danger" id="end" type="button">${t.end}</button>
+  <button class="btn" id="mute" type="button" aria-haspopup="menu"></button><button class="btn" id="share" type="button" aria-label="${t.share}">📤</button><button class="btn" id="overview" type="button" aria-label="${t.overview}">⤢</button><button class="btn danger" id="end" type="button">${t.end}</button>
 </section>
+<div id="voicepop" class="hud" role="menu" hidden>
+  <button type="button" role="menuitemradio" data-vm="full"><i>🔊</i>${t.voice_full}</button>
+  <button type="button" role="menuitemradio" data-vm="alerts"><i>🔔</i>${t.voice_alerts}</button>
+  <button type="button" role="menuitemradio" data-vm="off"><i>🔇</i>${t.voice_off}</button>
+</div>
 <div id="fabs">
   <button class="fab small" id="recenter" type="button" aria-label="${t.recenter}" hidden>◎</button>
   <button class="fab small" id="openpark" type="button" aria-label="${t.park_near}" hidden>🅿️</button>
@@ -1216,7 +1256,7 @@ export function appPage(lang: Lang, origin: string) {
   <div class="opt"><div><b>${t.avoid_unpaved}</b><small>${t.avoid_unpaved_sub}</small></div><button class="tog" type="button" role="switch" id="o-unpaved" aria-checked="false" aria-label="${t.avoid_unpaved}"></button></div>
   <div class="opt" id="xprow" hidden><div><b>${t.avoided_roads}</b><small id="xpsub"></small></div><button class="btn" type="button" id="xpclear">✕ ${t.clear}</button></div>
   <div class="kicker">${t.alerts}</div>
-  <div class="opt"><div><b>${t.voice}</b><small>${t.voice_sub}</small></div><div class="seg" role="group" aria-label="${t.voice}"><button type="button" data-voice="full">${t.voice_full}</button><button type="button" data-voice="less">${t.voice_less}</button><button type="button" data-voice="off">${t.voice_off}</button></div></div>
+  <div class="opt"><div><b>${t.voice}</b><small>${t.voice_sub}</small></div><div class="seg" role="group" aria-label="${t.voice}"><button type="button" data-voice="full">${t.voice_full}</button><button type="button" data-voice="less">${t.voice_less}</button><button type="button" data-voice="alerts">${t.voice_alerts}</button><button type="button" data-voice="off">${t.voice_off}</button></div></div>
   <div class="opt"><div><b>${t.limits}</b><small>${t.limits_sub}</small></div><button class="tog" type="button" role="switch" id="o-limits" aria-checked="true" aria-label="${t.limits}"></button></div>
   <div class="opt"><div><b>${t.tol}</b><small>${t.tol_sub}</small></div><div class="seg" role="group" aria-label="${t.tol}"><button type="button" data-tol="0">+0</button><button type="button" data-tol="5">+5</button><button type="button" data-tol="10">+10</button></div></div>
   <div class="opt"><div><b>${t.chime}</b></div><button class="tog" type="button" role="switch" id="o-chime" aria-checked="true" aria-label="${t.chime}"></button></div>
@@ -1259,6 +1299,11 @@ export function appPage(lang: Lang, origin: string) {
     <label>${t.fp_dsl}<input id="pf-dsl" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="5"></label>
     <button class="btn primary" type="submit">${t.fp_save}</button>
   </form>
+</section>
+<section id="gpssheet" class="sheet" hidden role="dialog" aria-label="${t.gps_title}">
+  <h2>📍 ${t.gps_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
+  <div class="small" id="gpstx"></div>
+  <div class="row"><button class="btn primary" type="button" id="gpson"></button><button class="btn" type="button" data-close>${t.gps_later}</button></div>
 </section>
 <section id="nearsheet" class="sheet" hidden role="dialog" aria-label="${t.near_title}">
   <h2 id="neartitle">${t.near_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>

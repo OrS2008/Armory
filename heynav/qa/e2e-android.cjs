@@ -13,7 +13,12 @@ function webview() {
   delete window.SpeechRecognition; delete window.webkitSpeechRecognition;
   try { Object.defineProperty(navigator, 'share', { value: undefined }); } catch (e) {}
   window.__said = []; window.__stops = 0;
-  window.HNAndroid = { say: (t, l) => window.__said.push([t, l]), stop: () => { window.__stops++; } };
+  window.__listen = []; window.__locset = 0;
+  window.HNAndroid = { say: (t, l) => window.__said.push([t, l]), stop: () => { window.__stops++; }, listen: (l) => window.__listen.push(l), openLocationSettings: () => { window.__locset++; } };
+  // the test can switch the phone's location off
+  const real = navigator.geolocation.watchPosition.bind(navigator.geolocation);
+  navigator.geolocation.watchPosition = (ok, err, o) => window.__gpsOff ? (setTimeout(() => err({ code: 2, message: 'off' }), 50), 1) : real(ok, err, o);
+  try { window.__gpsOff = localStorage.getItem('test_gps_off') === '1'; } catch (e) {}
   try { localStorage.setItem('hn_theme', '"light"'); } catch (e) {}
 }
 
@@ -36,7 +41,14 @@ async function phone(br, locale, label) {
   // ---- a phone set to English
   let { c, p, errs } = await phone(br, 'en-US', 'phone in English');
   ok('opens in English', (await p.getAttribute('html', 'lang')) === 'en' && /Where to/.test(await p.getAttribute('#q', 'placeholder')));
-  ok('no voice-search button (WebView has none)', await p.locator('#mic').isHidden());
+  ok('voice search offered through the phone', !(await p.locator('#mic').isHidden()));
+  await p.click('#mic');
+  ok('…the phone listens, button shows it is listening', (await p.evaluate(() => window.__listen[0])) === 'en' && /\bon\b/.test(await p.getAttribute('#mic', 'class')));
+  await p.evaluate(() => window.__hnHeard('Dizengoff', ''));
+  ok('…what was said goes into the search, button back to normal', (await p.inputValue('#q')) === 'Dizengoff' && !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
+  await p.click('#mic'); await p.click('#mic');
+  ok('…tap again stops listening', !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
+  await p.fill('#q', '');
   await p.fill('#q', 'Dizengoff');
   await p.waitForFunction(() => document.querySelectorAll('#res button').length > 0, null, { timeout: 30000 }).catch(() => {});
   ok('search', (await p.locator('#res button').count()) > 0, await p.locator('#res button').first().textContent().catch(() => ''));
@@ -64,9 +76,22 @@ async function phone(br, locale, label) {
   ok('voice goes through the phone (HNAndroid.say)', said.length > 0 && said[0][1] === 'en', JSON.stringify(said[0] || ''));
   ok('driving screen', (await p.evaluate(() => window.__hn.state().mode)) === 'nav' && !(await p.locator('#banner').isHidden()));
   await p.screenshot({ path: `${OUT}/android-en-drive.png` });
+  // the voice menu on the driving screen: all / alerts only / off
   await p.click('#mute');
-  await p.click('#mute');
-  ok('mute / unmute works without Web Speech', !errs.length, errs.join(' | '));
+  ok('voice button opens the menu', !(await p.locator('#voicepop').isHidden()));
+  await p.screenshot({ path: `${OUT}/android-en-voicemenu.png` });
+  await p.click('[data-vm="alerts"]');
+  ok('alerts only: menu closes, bell icon', (await p.locator('#voicepop').isHidden()) && (await p.textContent('#mute')) === '🔔');
+  const n0 = await p.evaluate(() => window.__said.length);
+  await p.evaluate(() => { window.__hn.say && 0; });
+  await p.waitForTimeout(6000);
+  const after = await p.evaluate((n) => window.__said.slice(n).map((x) => x[0]), n0);
+  ok('alerts only: no turn directions spoken', !after.some((t) => /turn|onto|roundabout|exit|arrive|continue|drive/i.test(t)), JSON.stringify(after));
+  await p.click('#mute'); await p.click('[data-vm="off"]');
+  ok('off: muted icon', (await p.textContent('#mute')) === '🔇');
+  await p.click('#mute'); await p.click('[data-vm="full"]');
+  ok('all: speaker icon, settings agree', (await p.textContent('#mute')) === '🔊' && (await p.evaluate(() => window.__hn.state().opts.chatty)) === 'full');
+  ok('voice menu works without Web Speech', !errs.length, errs.join(' | '));
 
   // report while driving (only against a local server: on the live site it would show to real drivers)
   if (/127\.0\.0\.1|localhost/.test(B)) {
@@ -108,6 +133,40 @@ async function phone(br, locale, label) {
   await p.waitForTimeout(1500);
   ok('choosing Hebrew in the settings wins over the phone', (await p.getAttribute('html', 'lang')) === 'he');
   ok('no page errors (English phone)', !errs.length, errs.join(' | '));
+  await c.close();
+
+  // ---- location switched off on the phone
+  ({ c, p, errs } = await (async () => {
+    const dev = devices['Pixel 7'];
+    const c = await br.newContext({ ...dev, locale: 'he-IL', ignoreHTTPSErrors: true, permissions: [] });
+    await c.addInitScript(() => { try { localStorage.setItem('test_gps_off', '1'); } catch (e) {} });
+    await c.addInitScript(webview);
+    const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(B + '/'); console.log('== location off'); return { c, p, errs };
+  })());
+  await p.waitForSelector('#gpssheet:not([hidden])', { timeout: 15000 }).catch(() => {});
+  ok('asks to turn location on', !(await p.locator('#gpssheet').isHidden()), await p.textContent('#gpstx'));
+  await p.screenshot({ path: `${OUT}/android-gps-off.png` });
+  await p.click('#gpson');
+  ok('…the button opens the phone\'s location settings', (await p.evaluate(() => window.__locset)) === 1);
+  ok('no page errors (location off)', !errs.length, errs.join(' | '));
+  await c.close();
+
+  // ---- a browser whose speech recognition never answers (like Brave): the mic must not stay stuck
+  ({ c, p, errs } = await (async () => {
+    const c = await br.newContext({ viewport: { width: 412, height: 860 }, locale: 'he-IL', geolocation: { latitude: 32.0853, longitude: 34.7818 }, permissions: ['geolocation'] });
+    await c.addInitScript(() => { window.SpeechRecognition = class { start() {} stop() {} abort() { this.onend && this.onend(); } }; });
+    const p = await c.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(B + '/'); console.log('== browser mic that never answers'); return { c, p, errs };
+  })());
+  await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 30000 });
+  await p.click('#mic');
+  const on1 = /\bon\b/.test(await p.getAttribute('#mic', 'class'));
+  await p.click('#mic');
+  ok('mic: tap to listen, tap again to stop', on1 && !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
+  await p.click('#mic');
+  await p.waitForTimeout(10600);
+  ok('mic: gives up by itself after 10 seconds', !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
   await c.close();
 
   // ---- a phone set to Hebrew
