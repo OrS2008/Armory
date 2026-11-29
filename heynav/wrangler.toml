@@ -18,5 +18,10 @@ name = "RL_REPORT"
 namespace_id = "7202"
 simple = { limit = 6, period = 60 }
 
+# Account emails (confirmation codes) come from this Gmail address. The app password is a
+# secret set in the Cloudflare dashboard (GMAIL_APP_PASSWORD); until it is there, sign-up is closed.
+[vars]
+GMAIL_USER = "HeyNav.app@gmail.com"
+
 [observability]
 enabled = true

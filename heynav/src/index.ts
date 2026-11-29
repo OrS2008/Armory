@@ -44,6 +44,10 @@ export interface Env {
   LOGO_BASE?: string;     // dev/tests only
   OVERPASS_BASE?: string; // dev/tests only
   REPORTS?: KVNamespace; // driver reports
+  GMAIL_USER?: string;   // the Gmail address the account emails come from
+  GMAIL_APP_PASSWORD?: string; // secret: a Google app password for it
+  SMTP_HOST?: string;    // dev/tests only
+  SMTP_PORT?: string;    // dev/tests only
   RESEND_KEY?: string;   // secret: sends the account emails (codes)
   MAIL_FROM?: string;    // the sender, on a domain verified at Resend
   MAIL_DEV?: string;     // dev/tests only: codes kept in KV instead of sent
