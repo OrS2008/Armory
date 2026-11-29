@@ -13,7 +13,7 @@
 export interface SavedPlace { name: string; detail?: string; lon: number; lat: number }
 export interface UserData { home?: SavedPlace | null; work?: SavedPlace | null; favs?: SavedPlace[] }
 export interface Avatar { e: string; c: string }
-interface UserRec { email: string; nick?: string; avatar?: Avatar; verified: boolean; salt: string; hash: string; created: number; points: number; data?: UserData }
+interface UserRec { email: string; sv?: number; nick?: string; avatar?: Avatar; verified: boolean; salt: string; hash: string; created: number; points: number; data?: UserData }
 export interface PublicUser { email: string; nick: string; avatar: Avatar | null; points: number; created: number; data: UserData }
 interface CodeRec { h: string; exp: number; tries: number; sent: number }
 
@@ -35,7 +35,13 @@ const unhex = (s: string) => new Uint8Array((s.match(/../g) ?? []).map((h) => pa
 export function checkNick(n: unknown): n is string { return typeof n === 'string' && NICK_RE.test(n.normalize('NFC').trim()) && n.trim().length >= 2; }
 export function checkAvatar(a: unknown): a is Avatar { const o = a as Avatar | null; return !!o && AVATAR_EMOJI.includes(o.e) && AVATAR_COLORS.includes(o.c); }
 export function checkEmail(email: unknown): email is string { return typeof email === 'string' && email.length <= 120 && EMAIL_RE.test(email.trim()); }
+const COMMON = new Set(['12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', 'password', 'password1', 'qwertyui', 'qwerty123', 'abcd1234', '1q2w3e4r', 'iloveyou', 'heynav123', 'asdfghjk', 'zxcvbnm1', '12341234', '11223344', 'aa123456', 'q1w2e3r4']);
 export function checkPassword(pw: unknown): pw is string { return typeof pw === 'string' && pw.length >= 8 && pw.length <= 128; }
+/** Too easy to guess: a well-known password, one repeated character, or the email itself. */
+export function weakPassword(pw: string, email = ''): boolean {
+  const p = pw.toLowerCase();
+  return COMMON.has(p) || /^(.)\1+$/.test(pw) || (!!email && (p === email.toLowerCase() || p === email.toLowerCase().split('@')[0]));
+}
 
 async function hashPw(pw: string, salt: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -47,9 +53,11 @@ const pub = (u: UserRec): PublicUser => ({ email: u.email, nick: u.nick ?? '', a
 /** "or***@gmail.com": enough to recognise, not to read. */
 export const maskEmail = (e: string) => e.replace(/^(.{1,2})[^@]*(@.*)$/, '$1***$2');
 
-async function newSession(kv: KVNamespace, k: string) {
+/** Sessions are stored under a hash of the token (a leaked store gives no usable cookies), with the
+ * account's session version: changing or resetting the password bumps it and signs out every device. */
+async function newSession(kv: KVNamespace, k: string, u: UserRec) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  await kv.put('sess:' + token, k, { expirationTtl: SESSION_TTL });
+  await kv.put('sess:' + (await sha(token)), JSON.stringify({ k, v: u.sv ?? 0 }), { expirationTtl: SESSION_TTL });
   return token;
 }
 export function sessionCookie(token: string | null, secure = true) {
@@ -92,10 +100,27 @@ async function useCode(kv: KVNamespace, k: string, kind: 'verify' | 'reset', cod
 
 export type Mailer = (to: string, code: string, kind: 'verify' | 'reset') => Promise<boolean>;
 
+/** Limits on sending email, so the sign-up can't be used to flood an inbox or burn the daily Gmail
+ * allowance: per address (5 a day), per network address (10 an hour), and in all (400 a day). */
+export const MAIL_LIMITS = { perEmailDay: 5, perIpHour: 10, perDay: 400 };
+export async function mailAllowed(kv: KVNamespace, email: string, ip: string, now = Date.now()): Promise<boolean> {
+  const day = new Date(now).toISOString().slice(0, 10), hour = Math.floor(now / 3600e3);
+  const keys: [string, number, number][] = [
+    [`mail:e:${await sha(email.toLowerCase())}:${day}`, MAIL_LIMITS.perEmailDay, 864e2],
+    [`mail:ip:${await sha(ip)}:${hour}`, MAIL_LIMITS.perIpHour, 3600],
+    [`mail:all:${day}`, MAIL_LIMITS.perDay, 864e2],
+  ];
+  const counts = await Promise.all(keys.map(([k]) => kv.get(k).then((v) => Number(v ?? 0))));
+  if (keys.some(([, max], i) => counts[i]! >= max)) return false;
+  await Promise.all(keys.map(([k, , ttl], i) => kv.put(k, String(counts[i]! + 1), { expirationTtl: ttl })));
+  return true;
+}
+
 /** Sign-up: the account waits for the code sent to the email. An unconfirmed sign-up can be redone. */
 export async function register(kv: KVNamespace, mail: Mailer, email: unknown, pw: unknown, now = Date.now()) {
   if (!checkEmail(email)) return { error: 'bad_email' as const };
   if (!checkPassword(pw)) return { error: 'bad_password' as const };
+  if (weakPassword(pw, email.trim())) return { error: 'weak_password' as const };
   const em = email.trim().toLowerCase(), k = userKey(em);
   const old = await getRec(kv, k);
   if (old?.verified) return { error: 'email_taken' as const };
@@ -119,7 +144,7 @@ export async function verify(kv: KVNamespace, email: unknown, code: unknown, now
   if (r !== 'ok') return { error: r };
   u.verified = true;
   await putRec(kv, k, u);
-  return { user: pub(u), token: await newSession(kv, k), fresh: true };
+  return { user: pub(u), token: await newSession(kv, k, u), fresh: true };
 }
 
 /** Another code (a minute apart) for confirming the account or resetting the password. */
@@ -138,6 +163,7 @@ export async function resendCode(kv: KVNamespace, mail: Mailer, who: unknown, ki
 /** A new password with the code from the email (signs in; other sessions stay until they expire). */
 export async function resetPassword(kv: KVNamespace, who: unknown, code: unknown, pw: unknown, now = Date.now()) {
   if (!checkPassword(pw)) return { error: 'bad_password' as const };
+  if (weakPassword(pw, typeof who === 'string' ? who : '')) return { error: 'weak_password' as const };
   if (typeof who !== 'string') return { error: 'expired' as const };
   const k = await findKey(kv, who.trim());
   const u = await getRec(kv, k);
@@ -145,10 +171,10 @@ export async function resetPassword(kv: KVNamespace, who: unknown, code: unknown
   const r = await useCode(kv, k, 'reset', code, now);
   if (r !== 'ok') return { error: r };
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  u.salt = hex(salt); u.hash = await hashPw(pw, salt);
+  u.salt = hex(salt); u.hash = await hashPw(pw, salt); u.sv = (u.sv ?? 0) + 1;
   await putRec(kv, k, u);
   await kv.delete('lock:' + k);
-  return { user: pub(u), token: await newSession(kv, k) };
+  return { user: pub(u), token: await newSession(kv, k, u) };
 }
 
 export async function login(kv: KVNamespace, who: unknown, pw: unknown) {
@@ -163,19 +189,21 @@ export async function login(kv: KVNamespace, who: unknown, pw: unknown) {
   if (!u || !sameHex(h, u.hash)) { await kv.put(lk, String(fails + 1), { expirationTtl: LOCK_TTL }); return { error: 'wrong' as const }; }
   if (fails) await kv.delete(lk);
   if (!u.verified) return { error: 'unverified' as const, email: maskEmail(u.email) };
-  return { user: pub(u), token: await newSession(kv, k!) };
+  return { user: pub(u), token: await newSession(kv, k!, u) };
 }
 
 async function recOf(kv: KVNamespace, req: Request): Promise<[string, UserRec] | null> {
   const t = tokenOf(req);
   if (!t) return null;
-  const k = await kv.get('sess:' + t);
-  if (!k) return null;
-  const u = await getRec(kv, k);
-  return u && u.verified ? [k, u] : null;
+  const sk = 'sess:' + (await sha(t));
+  const se = (await kv.get(sk, 'json')) as { k: string; v: number } | null;
+  if (!se || typeof se.k !== 'string') return null;
+  const u = await getRec(kv, se.k);
+  if (!u || !u.verified || (u.sv ?? 0) !== se.v) return null;
+  return [se.k, u];
 }
 export async function me(kv: KVNamespace, req: Request): Promise<PublicUser | null> { const r = await recOf(kv, req); return r ? pub(r[1]) : null; }
-export async function logout(kv: KVNamespace, req: Request) { const t = tokenOf(req); if (t) await kv.delete('sess:' + t); }
+export async function logout(kv: KVNamespace, req: Request) { const t = tokenOf(req); if (t) await kv.delete('sess:' + (await sha(t))); }
 
 const place = (p: unknown): SavedPlace | null => {
   if (!p || typeof p !== 'object') return null;
@@ -215,11 +243,13 @@ export async function changePassword(kv: KVNamespace, req: Request, old: unknown
   const r = await recOf(kv, req);
   if (!r) return { error: 'signed_out' as const };
   if (!checkPassword(pw)) return { error: 'bad_password' as const };
+  if (weakPassword(pw, r[1].email)) return { error: 'weak_password' as const };
   if (typeof old !== 'string' || !sameHex(await hashPw(old, unhex(r[1].salt)), r[1].hash)) return { error: 'wrong' as const };
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  r[1].salt = hex(salt); r[1].hash = await hashPw(pw, salt);
+  r[1].salt = hex(salt); r[1].hash = await hashPw(pw, salt); r[1].sv = (r[1].sv ?? 0) + 1;
   await putRec(kv, r[0], r[1]);
-  return { ok: true as const };
+  await logout(kv, req);
+  return { ok: true as const, token: await newSession(kv, r[0], r[1]) };
 }
 /** Deletes the account and everything kept with it (asks for the password). */
 export async function deleteAccount(kv: KVNamespace, req: Request, pw: unknown) {
@@ -227,6 +257,7 @@ export async function deleteAccount(kv: KVNamespace, req: Request, pw: unknown) 
   if (!r) return { error: 'signed_out' as const };
   if (typeof pw !== 'string' || !sameHex(await hashPw(pw, unhex(r[1].salt)), r[1].hash)) return { error: 'wrong' as const };
   await kv.delete(r[0]);
+  await Promise.all([kv.delete('code:verify:' + r[0]), kv.delete('code:reset:' + r[0]), kv.delete('lock:' + r[0])]);
   await logout(kv, req);
   return { ok: true as const };
 }

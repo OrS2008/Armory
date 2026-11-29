@@ -144,4 +144,52 @@ describe('accounts: email and password, confirmed by a code; then a profile', ()
     expect(body).toMatchObject({ from: 'HeyNav <no-reply@ex.com>', to: ['a@b.co'] });
     expect(body.text).toContain('123456');
   });
+  it('security: a password change or reset signs out every other device', async () => {
+    const kv = memKV(), env = { REPORTS: kv, MAIL_DEV: '1' };
+    const a = client(env);
+    await signUp(a, kv, 'sec@x.co', 'first-pass');
+    const b = client(env);
+    await b.call('/api/auth/login', { email: 'sec@x.co', password: 'first-pass' });
+    expect((await b.call('/api/me')).d.user).not.toBeNull();
+    expect((await a.call('/api/me/password', { old: 'first-pass', password: 'second-pass' })).d.ok).toBe(true);
+    expect((await a.call('/api/me')).d.user).not.toBeNull(); // this device stays in
+    expect((await b.call('/api/me')).d.user).toBeNull();     // the other one is out
+    kv.m.delete([...kv.m.keys()].find((k) => k.startsWith('code:'))!);
+    await client(env).call('/api/auth/forgot', { email: 'sec@x.co' });
+    await client(env).call('/api/auth/reset', { email: 'sec@x.co', code: await codeFor(kv, 'sec@x.co'), password: 'third-pass' });
+    expect((await a.call('/api/me')).d.user).toBeNull();
+  });
+  it('security: the session store never holds a usable cookie', async () => {
+    const kv = memKV(), env = { REPORTS: kv, MAIL_DEV: '1' };
+    const a = client(env);
+    await signUp(a, kv, 'tok@x.co');
+    const token = a.cookie.split('=')[1]!;
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect([...kv.m.keys()].some((k) => k.includes(token))).toBe(false);
+    expect([...kv.m.values()].some((v) => v.includes(token))).toBe(false);
+  });
+  it('security: easy passwords are refused', async () => {
+    const kv = memKV(), env = { REPORTS: kv, MAIL_DEV: '1' };
+    const a = client(env);
+    for (const pw of ['12345678', 'password', 'aaaaaaaa', 'weak.user@x.co', 'weak.user'])
+      expect((await a.call('/api/auth/register', { email: 'weak.user@x.co', password: pw })).d.error).toBe('weak_password');
+  });
+  it('security: email sending is capped (per address, per network, per day)', async () => {
+    const kv = memKV(), env = { REPORTS: kv, MAIL_DEV: '1' };
+    const a = client(env);
+    for (let i = 0; i < 5; i++) {
+      expect((await a.call('/api/auth/register', { email: 'victim@x.co', password: 'longenough' })).d.ok).toBe(true);
+      kv.m.delete('code:verify:user:victim@x.co'); // as if a minute passed
+    }
+    const sixth = await a.call('/api/auth/register', { email: 'victim@x.co', password: 'longenough' });
+    expect(sixth.status).toBe(429);
+    expect(sixth.d.error).toBe('mail_limit');
+    for (let i = 0; i < 5; i++) await a.call('/api/auth/forgot', { email: `n${i}@x.co` });
+    expect((await a.call('/api/auth/forgot', { email: 'n9@x.co' })).d.error).toBe('mail_limit'); // 10 an hour from one network
+  });
+  it('security: oversized requests are refused before reading them', async () => {
+    const env = { REPORTS: memKV(), MAIL_DEV: '1' };
+    const r = await worker.fetch(new Request(O + '/api/auth/login', { method: 'POST', headers: { 'x-hn': '1', origin: O, 'content-type': 'application/json', 'content-length': '999999' }, body: '{}' }), env as never, ctx);
+    expect(r.status).toBe(413);
+  });
 });

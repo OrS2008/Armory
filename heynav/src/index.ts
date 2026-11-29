@@ -18,7 +18,7 @@ import { incidents, timeRoute, trafficTile } from './traffic';
 import { fuelOnRoute, fuelTomTom } from './fuel';
 import { placeInfo, placePhoto } from './place';
 import { geocodeAddress, hasHouseNumber } from './geocode';
-import { addPoints, changePassword, cleanData, deleteAccount, login, logout, me, register, resendCode, resetPassword, saveData, saveProfile, sessionCookie, verify } from './accounts';
+import { addPoints, mailAllowed, changePassword, cleanData, deleteAccount, login, logout, me, register, resendCode, resetPassword, saveData, saveProfile, sessionCookie, verify } from './accounts';
 import { canMail, sendCode } from './mail';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
@@ -427,11 +427,16 @@ async function account(req: Request, env: Env, url: URL, p: string, lang: Lang) 
   if (p === '/api/me') return json({ ok: true, user: await me(kv, req) });
   if (req.headers.get('origin') !== url.origin) return json({ ok: false, error: 'forbidden' }, 403);
   if (await limited(env, req, 'a')) return json({ ok: false, error: 'rate_limited' }, 429);
+  if (Number(req.headers.get('content-length') ?? 0) > 32768) return json({ ok: false, error: 'bad_body' }, 413);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (p === '/api/auth/logout') { await logout(kv, req); return withCookie(json({ ok: true }), null); }
   if (!body || JSON.stringify(body).length > 20000) return json({ ok: false, error: 'bad_body' }, 400);
   const mail = (to: string, code: string, kind: 'verify' | 'reset') => sendCode(env, to, code, lang, kind);
-  const fail = (e: string, extra: object = {}) => json({ ok: false, error: e, ...extra }, e === 'taken' || e === 'email_taken' ? 409 : e === 'locked' || e === 'wait' ? 429 : e === 'mail_failed' || e === 'no_mail' ? 503 : 400);
+  const fail = (e: string, extra: object = {}) => json({ ok: false, error: e, ...extra }, e === 'taken' || e === 'email_taken' ? 409 : e === 'locked' || e === 'wait' || e === 'mail_limit' ? 429 : e === 'mail_failed' || e === 'no_mail' ? 503 : 400);
+  // sending email is limited per address, per network address and per day (see accounts.ts)
+  const sends = p === '/api/auth/register' || p === '/api/auth/resend' || p === '/api/auth/forgot';
+  if (sends && typeof body.email === 'string' && body.email.includes('@')
+    && !(await mailAllowed(kv, body.email.trim(), req.headers.get('cf-connecting-ip') ?? 'local'))) return fail('mail_limit');
   if (p === '/api/auth/register') {
     if (!canMail(env)) return fail('no_mail');
     const r = await register(kv, mail, body.email, body.password);
@@ -453,8 +458,9 @@ async function account(req: Request, env: Env, url: URL, p: string, lang: Lang) 
       : p === '/api/me/password' ? await changePassword(kv, req, body.old, body.password)
       : await deleteAccount(kv, req, body.password);
     if ('error' in r) return r.error === 'signed_out' ? json({ ok: false, error: r.error }, 401) : fail(String(r.error));
-    const res = json({ ok: true, ...r });
-    return p === '/api/me/delete' ? withCookie(res, null) : res;
+    const { token, ...rest } = r as { token?: string };
+    const res = json({ ok: true, ...rest });
+    return p === '/api/me/delete' ? withCookie(res, null) : token ? withCookie(res, token) : res;
   }
   if (p === '/api/me/data') {
     const d = cleanData(body.data);
