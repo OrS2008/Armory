@@ -7,6 +7,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
 
 const SIZES = {
   phone: { ...devices['iPhone 13'] },
+  'phone-wide': { ...devices['Pixel 7'] },
   'phone-land': { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   'phone-small': { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   'tablet-mini': { viewport: { width: 744, height: 1133 }, deviceScaleFactor: 1, hasTouch: true },
@@ -48,6 +49,8 @@ function layout(ids) {
     await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 20000 });
     await p.waitForTimeout(1200);
     let L = await p.evaluate(layout, ['#search', '#fabs', '#speedo']);
+    const inner = await p.evaluate(() => { const b = document.querySelector('#search').getBoundingClientRect(); return ['#sf button[type=submit]', '#q', '#from'].filter((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left < b.left - 1 || r.right > b.right + 1; }); });
+    ok(name + ' · search box contents inside the panel', !inner.length, inner.join(', '));
     ok(name + ' · browse fits', !L.off.length && !L.clash.length && !L.hscroll, JSON.stringify(L));
     await p.screenshot({ path: `${OUT}/size-${name}-browse.png` });
 

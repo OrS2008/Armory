@@ -224,7 +224,8 @@ body.nav #speedo{bottom:calc(122px + env(safe-area-inset-bottom))}
 .park-m{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:700 1.3rem var(--font);background:#4f7fc4;color:#fff;border:3px solid #fff;box-shadow:var(--shadow-sm)}
 @media (max-width:760px){.tools button{min-height:62px;font-size:.74rem}#speedo .lim{width:46px;height:46px;font-size:1.02rem;border-width:5px}#speedo{width:98px;height:98px}#speedo b{font-size:1.95rem}.fab{width:54px;height:54px}.fab.rep{width:64px;height:64px}body.nav #fabs{bottom:calc(122px + env(safe-area-inset-bottom))}.repgrid button{min-height:98px}#bd{font-size:2.15rem}#bi{width:74px;height:74px;border-radius:20px}#bi svg{width:54px;height:54px}#bt{font-size:1.18rem}}
 /* grid panels never grow wider than the screen because of a scrolling row inside */
-#search,#preview,.sheet{grid-template-columns:minmax(0,1fr)}
+#search,#preview,.sheet,.od{grid-template-columns:minmax(0,1fr)}
+#q,#from{width:0} /* a text box's built-in width (about 20 letters) must not widen the row */
 /* phones, portrait: compact panels edge to edge, a two-line bottom bar, speedometer and buttons above it */
 @media (max-width:600px){
   #search,#preview,#banner,#navbar{inset-inline-start:8px;width:calc(100% - 16px)}
@@ -294,7 +295,19 @@ const $=(s)=>document.querySelector(s);
 const F=(s,...a)=>String(s).replace(/\{(\d)\}/g,(_,i)=>a[i]??'');
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let toastT;function toast(m,bad){const t=$('#toast');t.textContent=m;t.className=bad?'bad':'';t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3200);}
-async function api(path){const r=await fetch(path,{headers:{'x-hn':'1'}});const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok){const e=new Error(d.error||'error');e.status=r.status;throw e;}return d;}
+// In the Android app (HN_APK): the phone answers routes and searches itself when the internet doesn't.
+const APK=!!window.HN_APK;
+async function offlineApi(path){const u=new URL(path,location.origin),q=(k)=>u.searchParams.get(k),pt=(s)=>s?s.split(',').map(Number):null;
+  if(u.pathname==='/api/route'){const av=(q('avoid')||'').split(',');return HNOffline.route(pt(q('from')),pt(q('to')),LANG,{tolls:av.includes('tolls'),areas:av.includes('areas')},pt(q('via')));}
+  if(u.pathname==='/api/search'){const la=q('lat'),lo=q('lon');return HNOffline.search(q('q')||'',LANG,la&&lo?[+lo,+la]:null);}
+  return null;}
+async function api(path){
+  if(APK)path+=(path.includes('?')?'&':'?')+'lang='+LANG; // the app's page, not a cookie, says the language
+  if(APK&&window.HNOffline&&/^\/api\/(route|search)\?/.test(path)){
+    let d=null;try{const c=new AbortController();const t=setTimeout(()=>c.abort(),7000);const r=await fetch(path,{headers:{'x-hn':'1'},signal:c.signal});clearTimeout(t);d=r.ok?await r.json():null;}catch(e){}
+    if(!d||!d.ok){d=await offlineApi(path);if(!d||!d.ok){const e=new Error('offline');e.status=404;throw e;}}
+    return d;}
+  const r=await fetch(path,{headers:{'x-hn':'1'}});const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok){const e=new Error(d.error||'error');e.status=r.status;throw e;}return d;}
 
 // ---------- icons (never mirrored: left is always left)
 function arrowPath(deg){const r=deg*Math.PI/180,ex=24+17*Math.sin(r),ey=24-17*Math.cos(r);
@@ -320,7 +333,7 @@ function lanesEl(lanes,small){const box=document.createElement('div');box.classN
 
 // ---------- map
 const dark=()=>document.documentElement.getAttribute('data-theme')!=='light';
-const styleUrl=()=>TILES+'/styles/'+(dark()?'dark':'positron');
+const styleUrl=()=>APK?location.origin+'/styles/'+(dark()?'dark':'positron')+'.json':TILES+'/styles/'+(dark()?'dark':'positron');
 let TRAFFIC=false,trafficOn=store.get('hn_traffic',true),cams=[],routes=null,routeIdx=0,routeFactor=1;
 const map=new ml.Map({container:'map',style:styleUrl(),center:store.get('hn_last',[34.7818,32.0853]),zoom:13,attributionControl:false,
   pitchWithRotate:true,dragRotate:true,maxPitch:80,fadeDuration:0,
@@ -712,7 +725,8 @@ function pickVoice(){const vs=(window.speechSynthesis&&speechSynthesis.getVoices
   voice=vs.find(v=>want.some(w=>v.lang.toLowerCase().replace('_','-').startsWith(w)))||null;}
 if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}
 const less=()=>opts.chatty==='less';
-function say(text){if(!text||muted||!window.speechSynthesis)return;try{const u=new SpeechSynthesisUtterance(text);u.lang=LANG==='he'?'he-IL':'en-US';if(voice)u.voice=voice;u.rate=1;speechSynthesis.speak(u);}catch(e){}}
+function say(text){if(text&&!muted&&APK&&window.HNAndroid){try{HNAndroid.say(text,LANG);}catch(e){}return;}
+  if(!text||muted||!window.speechSynthesis)return;try{const u=new SpeechSynthesisUtterance(text);u.lang=LANG==='he'?'he-IL':'en-US';if(voice)u.voice=voice;u.rate=1;speechSynthesis.speak(u);}catch(e){}}
 function muteBtn(){if(muted&&window.speechSynthesis)speechSynthesis.cancel();$('#mute').textContent=muted?'🔇':'🔊';$('#mute').setAttribute('aria-label',muted?L.unmute:L.mute);}
 $('#mute').onclick=()=>{muted=!muted;store.set('hn_muted',muted);muteBtn();if(muted)speechSynthesis&&speechSynthesis.cancel();};muteBtn();
 
@@ -843,7 +857,8 @@ const REP_ICON={police:'🚓',accident:'💥',closure:'⛔',hazard:'⚠️',jam:
 const DIRECTIONAL=new Set(['police','jam','camera','car']);
 const LOUD=new Set(['police','accident','closure','camera']);
 let reps=[],repMarkers=new Map(),repSaid=new Set(),repAsked=new Set(),REPORTS=true;
-async function apiPost(path,body){const r=await fetch(path,{method:'POST',headers:{'x-hn':'1','content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok)throw new Error(d.error||'error');return d;}
+async function apiPost(path,body){if(APK&&window.HNAndroid){const d=JSON.parse(HNAndroid.post(path,JSON.stringify(body))||'{"ok":false}');if(!d.ok)throw new Error(d.error||'error');return d;}
+  const r=await fetch(path,{method:'POST',headers:{'x-hn':'1','content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok)throw new Error(d.error||'error');return d;}
 $('#openrep').onclick=()=>{if(!fix){toast(L.need_fix,true);return;}openSheet('#repsheet');};
 document.querySelectorAll('[data-rep]').forEach(b=>b.onclick=async()=>{closeSheets();const h=lastProg?lastProg.bearing:(fix&&fix.heading);
   try{const d=await apiPost('/api/report',{kind:b.dataset.rep,lon:fix.pos[0],lat:fix.pos[1],h:h==null?null:Math.round(h)});toast(L.rep_thanks);repAsked.add(d.report.id);repSaid.add(d.report.id);loadReports(true);}
@@ -1097,7 +1112,7 @@ function applyTheme(){const c=fix?fix.pos:map.getCenter().toArray();const want=t
   if(document.documentElement.getAttribute('data-theme')!==want){document.documentElement.setAttribute('data-theme',want);map.setStyle(styleUrl());}themeBtns();}
 document.querySelectorAll('[data-theme-opt]').forEach(b=>b.onclick=()=>{themePref=b.dataset.themeOpt;store.set('hn_theme',themePref);applyTheme();});
 setInterval(()=>{if(themePref==='auto')applyTheme();},300000);
-document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{document.cookie='hn_lang='+b.dataset.lang+'; path=/; max-age=31536000; samesite=lax; secure';location.reload();});
+document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{if(APK){location.href='/index-'+b.dataset.lang+'.html';return;}document.cookie='hn_lang='+b.dataset.lang+'; path=/; max-age=31536000; samesite=lax; secure';location.reload();});
 themeBtns();chips();catsRow();setMode('browse');applyTheme();
 {const m=store.get('hn_manual',null);if(m&&typeof m.lon==='number'){firstFix=false;onFix({pos:[m.lon,m.lat],accuracy:0,speed:null,heading:null,time:Date.now(),manual:true,name:m.name||''});map.jumpTo({center:[m.lon,m.lat],zoom:15});}}
 startGps();loadConfig();loadCams();
