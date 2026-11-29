@@ -18,7 +18,8 @@ import { incidents, timeRoute, trafficTile } from './traffic';
 import { fuelOnRoute, fuelTomTom } from './fuel';
 import { placeInfo, placePhoto } from './place';
 import { geocodeAddress, hasHouseNumber } from './geocode';
-import { addPoints, cleanData, login, logout, me, register, saveData, sessionCookie } from './accounts';
+import { addPoints, cleanData, login, logout, me, register, resendCode, resetPassword, saveData, sessionCookie, verify } from './accounts';
+import { canMail, sendCode } from './mail';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
 import { KINDS, addReport, listReports, vote, type Kind } from './reports';
@@ -43,6 +44,10 @@ export interface Env {
   LOGO_BASE?: string;     // dev/tests only
   OVERPASS_BASE?: string; // dev/tests only
   REPORTS?: KVNamespace; // driver reports
+  RESEND_KEY?: string;   // secret: sends the account emails (codes)
+  MAIL_FROM?: string;    // the sender, on a domain verified at Resend
+  MAIL_DEV?: string;     // dev/tests only: codes kept in KV instead of sent
+  RESEND_BASE?: string;  // dev/tests only
   RL_REPORT?: RateLimit;
 }
 
@@ -410,7 +415,7 @@ async function photo(req: Request, env: Env, url: URL) {
 
 // ---------------------------------------------------------------- driver reports
 /** Optional accounts: username and password only (see accounts.ts). */
-async function account(req: Request, env: Env, url: URL, p: string) {
+async function account(req: Request, env: Env, url: URL, p: string, lang: Lang) {
   const kv = env.REPORTS;
   if (!kv) return json({ ok: false, error: 'unavailable' }, 503);
   const secure = url.protocol === 'https:';
@@ -421,9 +426,22 @@ async function account(req: Request, env: Env, url: URL, p: string) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (p === '/api/auth/logout') { await logout(kv, req); return withCookie(json({ ok: true }), null); }
   if (!body || JSON.stringify(body).length > 20000) return json({ ok: false, error: 'bad_body' }, 400);
-  if (p === '/api/auth/register' || p === '/api/auth/login') {
-    const r = p === '/api/auth/register' ? await register(kv, body.name, body.password) : await login(kv, body.name, body.password);
-    if ('error' in r) return json({ ok: false, error: r.error }, r.error === 'taken' ? 409 : r.error === 'locked' ? 429 : 400);
+  const mail = (to: string, code: string, kind: 'verify' | 'reset') => sendCode(env, to, code, lang, kind);
+  const fail = (e: string, extra: object = {}) => json({ ok: false, error: e, ...extra }, e === 'taken' || e === 'email_taken' ? 409 : e === 'locked' || e === 'wait' ? 429 : e === 'mail_failed' || e === 'no_mail' ? 503 : 400);
+  if (p === '/api/auth/register') {
+    if (!canMail(env)) return fail('no_mail');
+    const r = await register(kv, mail, body.name, body.email, body.password);
+    return 'error' in r ? fail(String(r.error)) : json({ ok: true, ...r });
+  }
+  if (p === '/api/auth/resend' || p === '/api/auth/forgot') {
+    const r = await resendCode(kv, mail, body.name, p === '/api/auth/forgot' ? 'reset' : 'verify');
+    return 'error' in r ? fail(r.error) : json(r);
+  }
+  if (p === '/api/auth/login' || p === '/api/auth/verify' || p === '/api/auth/reset') {
+    const r = p === '/api/auth/login' ? await login(kv, body.name, body.password)
+      : p === '/api/auth/verify' ? await verify(kv, body.name, body.code)
+      : await resetPassword(kv, body.name, body.code, body.password);
+    if ('error' in r) { const { error, ...extra } = r; return fail(String(error), extra); }
     return withCookie(json({ ok: true, user: r.user }), r.token);
   }
   if (p === '/api/me/data') {
@@ -529,7 +547,7 @@ export default {
     const lang = pickLang(req, url);
     try {
       const p = url.pathname;
-      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update', '/api/auth/register', '/api/auth/login', '/api/auth/logout', '/api/me/data'].includes(p);
+      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update', '/api/auth/register', '/api/auth/verify', '/api/auth/resend', '/api/auth/forgot', '/api/auth/reset', '/api/auth/login', '/api/auth/logout', '/api/me/data'].includes(p);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !isReportWrite) return json({ ok: false, error: 'method' }, 405);
       if (p === '/') return page(appPage(lang, url.origin));
       if (p === '/icon.svg') return new Response(iconSvg(), { headers: { ...BASE_HEADERS, 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
@@ -558,7 +576,7 @@ export default {
         if (p === '/api/limits' && req.method === 'POST') return await limits(req, env);
         if (p === '/api/near') return await near(req, env, url, lang);
         if (p === '/api/trip' || p === '/api/trip/update') return await trip(req, env, url, p);
-        if (p === '/api/me' || p.startsWith('/api/auth/') || p === '/api/me/data') return await account(req, env, url, p);
+        if (p === '/api/me' || p.startsWith('/api/auth/') || p === '/api/me/data') return await account(req, env, url, p, lang);
       }
       return json({ ok: false, error: 'not_found' }, 404);
     } catch (e) {
