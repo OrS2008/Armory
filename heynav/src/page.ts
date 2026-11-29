@@ -125,6 +125,7 @@ svg{display:block}
 #alts button[aria-checked=true]{border-color:var(--brand);background:var(--brand-soft)}
 #alts .t{font-weight:600}#alts .m{font-weight:700;font-size:var(--t-lg);color:var(--brand-ink);text-align:end;font-variant-numeric:tabular-nums}#alts .s{color:var(--muted);font-size:var(--t-sm)}#alts .j{color:var(--bad);font-size:var(--t-sm);text-align:end}
 #pextra:empty,#pstop:empty{display:none}
+#search:has(#fromrow:not([hidden])) #origbtn{display:none}
 .outline2{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2)}
 .outline2 .btn{min-height:52px;font-size:var(--t-md);white-space:nowrap;padding:0 var(--s2)}.outline2 .btn[aria-pressed=true]{border-color:var(--brand);color:var(--brand-ink);background:var(--brand-soft)}
 .outline2 .btn[aria-pressed=true] svg{fill:currentColor}
@@ -1308,9 +1309,9 @@ export function appPage(lang: Lang, origin: string) {
 <div id="map" role="application" aria-label="Map"></div>
 <section id="search" class="hud" aria-label="${t.where}">
   <div class="shead"><button class="iconbtn" id="openset" type="button" aria-label="${t.settings}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="brand">HeyNav</div><button class="iconbtn" id="locbtn" type="button" aria-label="${t.recenter}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.5l7.5 3L13.5 21z"/></svg></button></div>
-  <form id="sf" role="search" class="sbar"><button type="submit" class="sic" aria-label="${t.where}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${t.where}" aria-label="${t.to_label}" maxlength="120"><button class="sic mic" id="mic" type="button" aria-label="${t.mic}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></form>
   <button type="button" class="origin" id="origbtn"><span class="odl" aria-hidden="true"></span><span id="origtx">${t.from_gps}</span><span class="chev" aria-hidden="true">▾</span></button>
   <div class="od" id="fromrow" hidden><div class="odrow"><span class="odl" aria-hidden="true"></span><input id="from" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${t.from_gps}" aria-label="${t.from_label}" maxlength="120"><button class="mini" id="fromx" type="button" aria-label="${t.use_gps}" hidden>✕</button></div></div>
+  <form id="sf" role="search" class="sbar"><button type="submit" class="sic" aria-label="${t.where}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${t.where}" aria-label="${t.to_label}" maxlength="120"><button class="sic mic" id="mic" type="button" aria-label="${t.mic}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></form>
   <div id="res" role="listbox"></div>
   <div class="pills" id="pills">
     <button type="button" id="phome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>${t.home}</button>
