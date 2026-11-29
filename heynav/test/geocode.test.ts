@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hasHouseNumber, placesFromTomTom } from '../src/geocode';
+import { hasHouseNumber, placesFromTomTom, typedStreet } from '../src/geocode';
 import worker from '../src/index';
 
 const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
@@ -20,6 +20,13 @@ describe('addresses with a house number', () => {
       { type: 'Street', position: { lat: 31.97, lon: 34.78 }, address: { streetName: 'הנרקיס', municipality: 'ראשון לציון', countryCode: 'IL' } },
     ]);
     expect(got).toEqual([{ name: 'הנרקיס 196', detail: 'ראשון לציון', lon: 34.78, lat: 31.97 }]);
+  });
+  it('drops another street with the same number, and the word "רחוב"', () => {
+    const hit = (street: string, city: string) => ({ type: 'Point Address', position: { lat: 32, lon: 34.8 }, address: { streetName: street, streetNumber: '19', municipality: city, countryCode: 'IL' } });
+    const got = placesFromTomTom([hit('רחוב ראשון לציון', 'תל אביב יפו'), hit('רחוב הנרקיס', 'ראשון לציון')], 'הנרקיס 19 ראשון לציון');
+    expect(got.map((p) => p.name)).toEqual(['הנרקיס 19']);
+    expect(typedStreet('המלאכה 14, ראש העין')).toBe('המלאכה');
+    expect(placesFromTomTom([hit('רחוב הנרקיס', 'ראשון לציון')], 'נרקיס 19').length).toBe(1);
   });
   it('search puts the exact building first, then the map results', async () => {
     const seen: string[] = [];

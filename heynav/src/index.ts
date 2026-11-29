@@ -115,7 +115,7 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
   if (lat != null && lon != null) { u.searchParams.set('lat', lat.toFixed(2)); u.searchParams.set('lon', lon.toFixed(2)); }
 
   const cache = (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches?.default;
-  const key = new Request(`https://cache.heynav/search/v5?${u.searchParams}`);
+  const key = new Request(`https://cache.heynav/search/v6?${u.searchParams}`);
   const hit = cache ? await cache.match(key) : undefined;
   if (hit) return json(await hit.json(), 200, 'private, max-age=300');
 
