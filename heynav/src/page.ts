@@ -1035,9 +1035,9 @@ let pAv=null;
 function avPick(){const a=pAv||{e:AV_E[0],c:AV_C[0]};
   $('#avemoji').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(!!pAv&&b.textContent===a.e)));
   $('#avcolor').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(!!pAv&&b.dataset.c===a.c)));
-  avEl($('#pav'),{...me,nick:$('#pn').value.trim()||me.nick,avatar:pAv});}
+  avEl($('#pav'),{...me,nick:$('#pn').value.trim()||me.nick,avatar:pAv});$('#pnick').textContent=$('#pn').value.trim()||me.nick||L.nick;}
 function openProfile(welcome){if(!me)return;pAv=me.avatar;$('#pn').value=me.nick||'';$('#pwelcome').hidden=!welcome;
-  $('#pnick').textContent=me.nick||me.email;$('#pmeta').textContent=F(L.acct_points,me.points)+' · '+me.email;
+  $('#pmeta').textContent=F(L.acct_points,me.points)+' · '+me.email;
   ['#perr','#pwerr','#delerr'].forEach(x=>$(x).hidden=true);document.querySelectorAll('#profsheet details').forEach(d=>d.open=false);
   const ge=$('#avemoji');if(!ge.children.length){AV_E.forEach(e=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.textContent=e;b.onclick=()=>{pAv={e,c:(pAv&&pAv.c)||AV_C[0]};avPick();};ge.appendChild(b);});
     AV_C.forEach(c=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.dataset.c=c;b.style.background=c;b.setAttribute('aria-label',c);b.onclick=()=>{pAv={e:(pAv&&pAv.e)||AV_E[0],c};avPick();};$('#avcolor').appendChild(b);});}
