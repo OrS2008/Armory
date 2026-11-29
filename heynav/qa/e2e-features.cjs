@@ -31,7 +31,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   // A destination → preview with the tools grid
   await p.evaluate(() => window.__hn.choose({ name: 'קניון איילון', detail: 'רמת גן', lon: 34.8022, lat: 32.1003 }));
   await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 30000 });
-  ok('preview shows the 8 tools', await p.locator('.tools button').count() === 8);
+  ok('preview shows the 6 tools', await p.locator('.tools button').count() === 6);
   await p.screenshot({ path: `${OUT}/feat-preview.png` });
 
   // Favourite
@@ -39,7 +39,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   ok('saved as favourite', (await p.getAttribute('#pfav', 'aria-pressed')) === 'true');
 
   // Leave later (tomorrow 08:00)
-  await p.click('#pwhen');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#pwhen');
   await p.click('[data-wday="1"]');
   await p.fill('#wtime', '08:00');
   await p.click('#wgo');
@@ -47,11 +47,11 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   const sum = await p.textContent('#psum');
   ok('leave later: summary shows the departure', /08:00/.test(sum), sum);
   ok('"leave later" marked on', (await p.getAttribute('#pwhen', 'aria-pressed')) === 'true');
-  await p.click('#pwhen'); await p.click('#wnow');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#pwhen'); await p.click('#wnow');
   await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 30000 });
 
   // Avoid a road from the list of turns
-  await p.click('#psteps');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#psteps');
   const avoidBtns = await p.locator('#steplist .btn.go').count();
   ok('turn list offers "avoid this road"', avoidBtns > 0, avoidBtns + ' roads');
   await p.click('#stepsheet .x');
@@ -66,7 +66,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   await p.screenshot({ path: `${OUT}/feat-drive.png` });
 
   // Share my drive
-  await p.click('#share');
+  await p.click('#morebtn'); await p.click('#share');
   await p.waitForSelector('#sharesheet:not([hidden])', { timeout: 10000 }).catch(() => {});
   const link = await p.inputValue('#sharelink').catch(() => '');
   ok('share link created', /\/t\/[0-9a-f]{12}$/.test(link), link);
@@ -83,7 +83,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   }
 
   // Settings: less chatty, 2D view
-  await p.click('#openset');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset');
   await p.click('[data-voice="less"]');
   await p.click('[data-view="2d"]');
   await p.screenshot({ path: `${OUT}/feat-settings.png`, fullPage: false });
@@ -103,7 +103,9 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   await p.reload();
   await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 20000 });
   ok('"where I parked" chip', /🅿/.test(await p.textContent('#chips')), (await p.textContent('#chips')).slice(0, 80));
-  ok('favourite chip', /★/.test(await p.textContent('#chips')));
+  await p.click('#pfavs'); await p.waitForTimeout(300);
+  ok('favourite in the favourites list', (await p.locator('#favlist > *').count()) > 0);
+  await p.evaluate(() => window.__hnBack());
   ok('auto night: sun calculation', await p.evaluate(() => typeof window.__hn.sunUp(34.78, 32.08) === 'boolean'));
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await br.close();

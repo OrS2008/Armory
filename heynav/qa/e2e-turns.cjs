@@ -47,7 +47,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   ok('no test-drive button any more', !(await p.$('#sim')));
 
   // All turns from the preview
-  await p.click('#psteps');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#psteps');
   const rows = await p.$$('#steplist button');
   ok('turn list opens from the preview', await p.isVisible('#stepsheet') && rows.length >= 3, rows.length + ' turns');
   ok('turn list shows lanes where known', (await p.$$('#steplist .lanes')).length >= 1);
@@ -55,7 +55,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   await p.click('#stepsheet [data-close]');
 
   // Fuel on the way → stop
-  await p.click('#pfuel');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#pfuel');
   await p.waitForSelector('#fuellist [role=listitem]', { timeout: 15000 });
   ok('fuel stations listed in route order', (await p.$$('#fuellist [role=listitem]')).length === 2, await p.textContent('#fuellist [role=listitem]'));
   // Prices: a driver updates the sign's prices; they show for everyone, and cheapest sorting works
@@ -91,7 +91,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   await p.click('#steplist button:last-child');
   await p.waitForTimeout(400);
   ok('choosing a turn shows it on the map', (await p.evaluate(() => window.__hn.state().follow)) === false && await p.isVisible('#recenter'));
-  ok('fuel button while driving', await p.isVisible('#openfuel'));
+  await p.click('#morebtn'); ok('fuel button while driving', await p.isVisible('#openfuel'));
   await p.click('#openfuel');
   await p.waitForSelector('#fuelsheet:not([hidden])');
   ok('current stop can be removed', await p.isVisible('#fstop .stopbar'));

@@ -189,7 +189,6 @@ svg{display:block}
 .fab:active{transform:scale(.95)}.fab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .fab b{font:700 1.25rem var(--font);color:#2563eb}
 .fab.rep{color:var(--bad)}
-body:not(.nav) #openrep{display:none}
 body.nav #fabs{bottom:calc(96px + env(safe-area-inset-bottom))}
 #recenter{position:static;min-height:0;padding:0}
 /* ---------- speedometer: on the driving card; floating only while moving without a route */
@@ -854,6 +853,7 @@ document.addEventListener('click',(e)=>{const v=$('#voicepop');if(!v.hidden&&!v.
   const m=$('#morepop');if(!m.hidden&&!$('#morebtn').contains(e.target))m.hidden=true;});
 $('#morebtn').onclick=(e)=>{e.stopPropagation();$('#voicepop').hidden=true;const m=$('#morepop');m.hidden=!m.hidden;};
 $('#msteps').onclick=()=>{$('#morepop').hidden=true;openSteps();};
+$('#mset').onclick=()=>{$('#morepop').hidden=true;$('#openset').click();};
 $('#mpark').onclick=()=>{$('#morepop').hidden=true;if(dest)openNear('parking',[dest.lon,dest.lat],L.park_near);};
 $('#pmore').onclick=()=>{const t=$('#ptools'),o=t.hidden;t.hidden=!o;$('#pmore').setAttribute('aria-expanded',String(o));};muteBtn();
 
@@ -1359,6 +1359,7 @@ export function appPage(lang: Lang, origin: string) {
   <button type="button" role="menuitem" id="openfuel"><i>⛽</i>${t.fuel_title}</button>
   <button type="button" role="menuitem" id="mpark"><i>🅿️</i>${t.park_near}</button>
   <button type="button" role="menuitem" id="share"><i>📤</i>${t.share}</button>
+  <button type="button" role="menuitem" id="mset"><i>⚙️</i>${t.settings}</button>
 </div>
 <div id="note" class="hud" role="status" aria-live="polite" hidden><i id="noteic"></i><div><b id="noteapp"></b><span id="notefrom"></span></div></div>
 <div id="voicepop" class="hud" role="menu" hidden>

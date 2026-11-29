@@ -43,7 +43,7 @@ const side = (k) => (k.includes('left') || k === 'uturn' ? 'left' : k.includes('
     ok('jam painted red on the route (no text on the map)', jams.length === 1 && jams[0].delay === 540 && kinds.length > 0 && kinds.every((k) => k === 'LineString'), JSON.stringify(kinds));
     ok('preview says how much the jams cost', /9 דק׳/.test(await p.textContent('#pextra')), (await p.textContent('#pextra')).slice(0, 80));
     await p.screenshot({ path: `${OUT}/jam-preview-${theme}.png` });
-    await p.click('#psteps');
+    await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#psteps');
     await p.waitForTimeout(400);
     ok('turn list shows the lanes', (await p.locator('#steplist .lanes').count()) > 0);
     await p.screenshot({ path: `${OUT}/lanes-list-${theme}.png` });
@@ -59,7 +59,7 @@ const side = (k) => (k.includes('left') || k === 'uturn' ? 'left' : k.includes('
     await p.waitForFunction(() => document.querySelector('#bjam.in'), null, { timeout: 200000 }).catch(() => {});
     ok('inside the jam: how much is left', await p.locator('#bjam.in').isVisible(), await p.textContent('#bjam').catch(() => ''));
     await p.screenshot({ path: `${OUT}/jam-inside-${theme}.png` });
-    await p.click('#overview'); await p.waitForTimeout(2500);
+    await p.click('#morebtn'); await p.click('#overview'); await p.waitForTimeout(2500);
     await p.screenshot({ path: `${OUT}/jam-overview-${theme}.png` });
     ok('no page errors', !errs.length, errs.join(' | '));
     await c.close();

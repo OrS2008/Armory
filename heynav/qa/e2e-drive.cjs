@@ -17,7 +17,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   ok('simple main screen: report and settings buttons', await p.isVisible('#openrep') && await p.isVisible('#openset'));
 
   // Settings: avoid options and display
-  await p.click('#openset');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset');
   ok('settings sheet', await p.isVisible('#setsheet'));
   ok('Area A avoided by default', (await p.getAttribute('#o-areas', 'aria-checked')) === 'true');
   await p.click('#o-tolls');

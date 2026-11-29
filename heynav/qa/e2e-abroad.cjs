@@ -17,7 +17,7 @@ const ARM = /[԰-֏]/;
   ok('transliterates Armenian', !ARM.test(await p.evaluate(() => window.__hn.readable('צא מהכיכר אל Պաղ Թագավորի փողոց'))), await p.evaluate(() => window.__hn.readable('צא מהכיכר אל Պաղ Թագավորի փողոց')));
   await p.evaluate(() => window.__hn.choose({ name: 'Cascade', lon: 44.5156, lat: 40.1913 }));
   await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 40000 });
-  await p.click('#psteps');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#psteps');
   const steps = await p.$$eval('#steplist .tx', (xs) => xs.map((x) => x.textContent));
   ok('no Armenian in the directions', steps.length > 2 && !steps.some((t) => ARM.test(t)), steps.slice(0, 4).join(' | '));
   await p.screenshot({ path: `${OUT}/abroad-steps.png` });

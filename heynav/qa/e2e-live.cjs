@@ -38,7 +38,7 @@ const move = (lon, lat, brg, m) => [lon + (m * Math.sin(brg * rad)) / (R * Math.
     await p.click('#alts button:nth-child(2)');
     ok('choosing another route switches to it', (await p.evaluate(() => window.__hn.state().routeIdx)) === 1);
   }
-  await p.click('#reverse');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#reverse');
   await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 20000 });
   ok('reverse direction', (await p.textContent('#pname')).length > 0, 'to ' + await p.textContent('#pname'));
   await p.click('#cancel');

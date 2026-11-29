@@ -49,7 +49,7 @@ function layout(ids) {
     await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 20000 });
     await p.waitForTimeout(1200);
     let L = await p.evaluate(layout, ['#search', '#fabs', '#speedo']);
-    const inner = await p.evaluate(() => { const b = document.querySelector('#search').getBoundingClientRect(); return ['#sf button[type=submit]', '#q', '#from'].filter((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left < b.left - 1 || r.right > b.right + 1; }); });
+    const inner = await p.evaluate(() => { const b = document.querySelector('#search').getBoundingClientRect(); return ['#sf .sic', '#q', '#from'].filter((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width > 0 && r.left < b.left - 1 || r.right > b.right + 1; }); });
     ok(name + ' · search box contents inside the panel', !inner.length, inner.join(', '));
     ok(name + ' · browse fits', !L.off.length && !L.clash.length && !L.hscroll, JSON.stringify(L));
     await p.screenshot({ path: `${OUT}/size-${name}-browse.png` });
@@ -68,7 +68,7 @@ function layout(ids) {
     ok(name + ' · driving screen fits', !L.off.length && !L.clash.filter((x) => !x.includes('#simb')).length, JSON.stringify(L));
     await p.screenshot({ path: `${OUT}/size-${name}-drive.png` });
 
-    await p.click('#openset');
+    if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset');
     await p.waitForTimeout(400);
     L = await p.evaluate(layout, ['#setsheet']);
     ok(name + ' · settings sheet fits', !L.off.length && !L.hscroll, JSON.stringify(L));

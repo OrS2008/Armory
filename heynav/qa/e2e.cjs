@@ -35,7 +35,7 @@ const ok = (name, cond, extra = '') => { checks.push([name, !!cond]); console.lo
     await p.waitForTimeout(1500);
     await p.screenshot({ path: `${OUT}/nav-${lang}-preview.png` });
 
-    await p.click('#sethome');
+    await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#sethome');
     await p.evaluate(() => window.__hn.sim());
     await p.waitForTimeout(600);
     ok('guidance banner', await p.isVisible('#banner'), await p.textContent('#bt'));
@@ -46,14 +46,14 @@ const ok = (name, cond, extra = '') => { checks.push([name, !!cond]); console.lo
     ok('progress along route', st.prog && st.prog.along > 150, Math.round(st.prog?.along || 0) + ' m, next: ' + (await p.textContent('#bt')) + ', ETA ' + (await p.textContent('#etaA')));
     ok('banner follows the drive', first !== (await p.textContent('#bt')) || st.prog.step > 0);
 
-    await p.click('#overview');
+    await p.click('#morebtn'); await p.click('#overview');
     await p.waitForTimeout(1200);
     ok('recenter offered after overview', await p.isVisible('#recenter'));
     await p.click('#recenter');
     await p.click('#end');
     await p.waitForTimeout(600);
     ok('end returns to search', await p.isVisible('#search'));
-    ok('home chip saved', ((await p.textContent('#chips')) || '').includes(lang === 'he' ? 'בית' : 'Home'));
+    ok('home saved', await p.evaluate(() => !!localStorage.getItem('hn_home')));
     ok('no JS errors', errs.length === 0, errs.slice(0, 3).join(' | '));
     await c.close();
   }

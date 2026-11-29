@@ -48,10 +48,10 @@ async function phone(br, locale, label) {
   ok('…what was said goes into the search, button back to normal', (await p.inputValue('#q')) === 'Dizengoff' && !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
   await p.click('#mic'); await p.click('#mic');
   ok('…tap again stops listening', !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
-  await p.click('#openset'); await p.click('[data-miclang="en"]'); await p.click('#setsheet .x');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset'); await p.click('[data-miclang="en"]'); await p.click('#setsheet .x');
   await p.click('#mic'); await p.evaluate(() => window.__hnHeard('', 'cancel'));
   ok('…voice search language follows its own setting', (await p.evaluate(() => window.__listen.at(-1))) === 'en');
-  await p.click('#openset'); await p.click('[data-miclang="he"]'); await p.click('#setsheet .x');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset'); await p.click('[data-miclang="he"]'); await p.click('#setsheet .x');
   await p.fill('#q', '');
   await p.fill('#q', 'Dizengoff');
   await p.waitForFunction(() => document.querySelectorAll('#res button').length > 0, null, { timeout: 30000 }).catch(() => {});
@@ -63,7 +63,7 @@ async function phone(br, locale, label) {
   ok('route', steps > 0, steps + ' steps');
   const heb = await p.evaluate(() => [...document.querySelectorAll('#alts .s, #pname')].map((x) => x.textContent).join(' '));
   // the turn list: street names in English where the map has an English name
-  await p.click('#psteps');
+  await p.evaluate(() => { const t = document.querySelector('#ptools'); if (t && t.hidden) document.querySelector('#pmore').click(); }); await p.click('#psteps');
   const turnTexts = await p.$$eval('#steplist .tx', (xs) => xs.map((x) => x.textContent));
   const hebrewTurns = turnTexts.filter((t) => /[֐-׿]/.test(t));
   ok('turn directions in English, street names in English where the map has them', hebrewTurns.length <= Math.ceil(turnTexts.length / 3), hebrewTurns.length + ' of ' + turnTexts.length + ' still Hebrew' + (hebrewTurns[0] ? ': ' + hebrewTurns[0] : ''));
@@ -97,7 +97,7 @@ async function phone(br, locale, label) {
   ok('all: speaker icon, settings agree', (await p.textContent('#mute')) === '🔊' && (await p.evaluate(() => window.__hn.state().opts.chatty)) === 'full');
   ok('voice menu works without Web Speech', !errs.length, errs.join(' | '));
   // notifications from other apps: switched on in the settings (Android asks for notification access)
-  await p.click('#openset');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset');
   ok('settings offer notifications from other apps', !(await p.locator('#notesrow').isHidden()));
   await p.click('#o-notes');
   ok('…switching it on opens Android\'s notification access', (await p.evaluate(() => window.__notesOpened)) === 1);
@@ -119,7 +119,7 @@ async function phone(br, locale, label) {
   } else console.log('  ⏭  report skipped on the live site');
 
   // share drive (no Web Share in WebView → the sheet with the link)
-  await p.click('#share');
+  await p.click('#morebtn'); await p.click('#share');
   await p.waitForSelector('#sharesheet:not([hidden])', { timeout: 10000 }).catch(() => {});
   ok('share drive gives a link', /\/t\/[0-9a-f]{12}$/.test(await p.inputValue('#sharelink').catch(() => '')));
   await p.evaluate(() => window.__hnBack());
@@ -137,14 +137,14 @@ async function phone(br, locale, label) {
   ok('…and stays ended (GPS updates keep it on the map)', (await p.evaluate(() => window.__hn.state().mode)) === 'browse');
 
   // settings and the place card
-  await p.click('#openset');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset');
   ok('settings open', !(await p.locator('#setsheet').isHidden()));
   await p.click('#setsheet .x');
   await p.evaluate(() => window.__hn.openPlace({ cat: 'cafe', name: 'Aroma', cls: 'cafe', lon: 34.7818, lat: 32.0853 }));
   ok('place card', !(await p.locator('#placesheet').isHidden()));
   await p.evaluate(() => window.__hnBack());
   // switching language in the settings is remembered over the phone's language
-  await p.click('#openset');
+  if (await p.evaluate(() => document.body.classList.contains('nav'))) { await p.click('#morebtn'); await p.click('#mset'); } else await p.click('#openset');
   await p.click('[data-lang="he"]');
   await p.waitForLoadState('load');
   await p.waitForTimeout(1500);
