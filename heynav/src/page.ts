@@ -442,9 +442,13 @@ function sigRoute(){if(!route||mode==='browse'||sigFor===route)return;sigFor=rou
 function drawSignals(){const s=map.getSource('signals');if(!s)return;const pts=[];for(const t in sigTiles)pts.push(...sigTiles[t]);
   const on=new Set();sigCount=null;
   if(route&&mode!=='browse'){const g=route.geometry,cum=NAVCORE.cumulative(g);let w=180,so=90,e=-180,n=-90;for(const [a,b] of g){if(a<w)w=a;if(a>e)e=a;if(b<so)so=b;if(b>n)n=b;}
-    const al=[];pts.forEach((p,i)=>{if(p[0]<w-.001||p[0]>e+.001||p[1]<so-.001||p[1]>n+.001)return;const pr=NAVCORE.project(g,cum,p);if(pr.offset<22){on.add(i);al.push(pr.along);}});
-    al.sort((a,b)=>a-b);let c=0,last=-1e9;for(const a of al){if(a-last>70)c++;last=a;}sigCount=c;}
+    /* OSM puts a light on every approach of a junction (and on the crossing streets): keep those on our own
+       line, group them by junction, and show one per junction, the first one we reach (our direction). */
+    const cand=[];pts.forEach((p,i)=>{if(p[0]<w-.001||p[0]>e+.001||p[1]<so-.001||p[1]>n+.001)return;const pr=NAVCORE.project(g,cum,p);if(pr.offset<12)cand.push({i,a:pr.along});});
+    cand.sort((x,y)=>x.a-y.a);const done=mode==='nav'&&lastProg?lastProg.along-15:-1e9;let c=0,last=-1e9;
+    for(const x of cand){if(x.a-last>60){c++;if(x.a>done)on.add(x.i);}last=x.a;}sigCount=c;}
   s.setData({type:'FeatureCollection',features:pts.map((p,i)=>({type:'Feature',properties:{r:on.has(i)?1:0},geometry:{type:'Point',coordinates:p}}))});
+  if(map.getLayer('sig-all'))map.setLayoutProperty('sig-all','visibility',route&&mode!=='browse'?'none':'visible');
   const ps=$('#psig');if(ps){ps.hidden=!sigCount;ps.textContent=sigCount?'🚦 '+F(L.signals_on_route,sigCount):'';}}
 map.on('moveend',()=>{if(map.getZoom()<15)return;const b=map.getBounds(),t=[];for(let x=Math.floor(b.getWest()/SIG_T);x<=Math.floor(b.getEast()/SIG_T);x++)for(let y=Math.floor(b.getSouth()/SIG_T);y<=Math.floor(b.getNorth()/SIG_T);y++)t.push(x+':'+y);if(t.length<=6)loadSignals(t);});
 function drawAlts(){const s=map.getSource('alts');if(!s)return;const f=(mode==='preview'&&routes)?routes.map((r,i)=>i===routeIdx?null:{type:'Feature',properties:{i},geometry:{type:'LineString',coordinates:r.geometry}}).filter(Boolean):[];
@@ -483,6 +487,7 @@ function jamBar(p,ahead,inside){const bar=$('#bjam');const j=inside||ahead;if(!j
 /** While driving: say once that a jam is coming, show it on the alert chip. */
 function jamAlert(p){const ahead=jams.filter(j=>j.from>p.along&&j.from-p.along<3000).sort((a,b)=>a.from-b.from)[0];
   if(Date.now()-jamT>30000){jamT=Date.now();drawJams();}
+  if(Date.now()-(window.__sigT||0)>8000){window.__sigT=Date.now();drawSignals();}
   jamBar(p,ahead,jams.find(j=>j.from<=p.along&&j.to>p.along));
   if(!ahead)return null;const d=ahead.from-p.along,key=Math.round(ahead.from);
   if(d<2000&&!jamSaid.has(key)){jamSaid.add(key);say(F(L.jam_ahead,NAVCORE.spokenDistance(d,LANG))+(ahead.delay>=60?F(L.jam_ahead_min,Math.round(ahead.delay/60)):''),'alert');}
@@ -663,7 +668,7 @@ function setCar(pos,bearing,arrow){
 // ---------- state
 let stop=null,stopMarker=null,mode='browse',fix=null,dest=null,route=null,trk=null,follow=true,muted=store.get('hn_muted',false),sim=null,lastReroute=0,rerouting=false,lastProg=null,firstFix=true,wake=null;
 const show=(id,on)=>{$(id).hidden=!on;};
-function setMode(m){mode=m;if(m!=='nav'&&m!=='preview')sigFor=null;if(typeof drawSignals==='function')try{drawSignals();if(map.getLayer('sig-all'))map.setLayoutProperty('sig-all','visibility',m==='nav'?'none':'visible');}catch(e){}if(m==='browse'&&newBuild)setTimeout(()=>location.reload(),300);if(typeof poiMode==='function')try{poiMode();}catch(e){}document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
+function setMode(m){mode=m;if(m!=='nav'&&m!=='preview')sigFor=null;if(typeof drawSignals==='function')try{drawSignals();}catch(e){}if(m==='browse'&&newBuild)setTimeout(()=>location.reload(),300);if(typeof poiMode==='function')try{poiMode();}catch(e){}document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
   show('#banner',m==='nav');if(m!=='nav'){show('#voicepop',false);show('#morepop',false);}show('#navbar',m==='nav');show('#mute',m==='nav');show('#openfuel',m==='nav');show('#simb',m==='nav'&&!!sim);if(m!=='nav')show('#recenter',false);if(m==='browse')show('#arrived',false);}
 
 // ---------- GPS
