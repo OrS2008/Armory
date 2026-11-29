@@ -59,6 +59,17 @@ describe('fuel companies: published price lists', () => {
     expect(kv.m.has('fuelco:v1')).toBe(false);
   });
 
+  it('a company missing from the last read is asked again after an hour', async () => {
+    const kv = memKV();
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => (u.includes('doralon') ? Promise.reject(new Error('down')) : new Response(page(COMPANIES.find((x) => x.url === u)!.id)))));
+    expect(await companyLists(kv, 'ua')).toHaveLength(3);
+    const stored = JSON.parse(kv.m.get('fuelco:v1')!); stored.at -= 2 * 36e5; kv.m.set('fuelco:v1', JSON.stringify(stored)); kv.m.delete('fuelcoq');
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => new Response(page(COMPANIES.find((x) => x.url === u)!.id))));
+    const jobs: Promise<unknown>[] = [];
+    await companyLists(kv, 'ua', (p) => jobs.push(p)); await Promise.all(jobs);
+    expect(await companyLists(kv, 'ua')).toHaveLength(4);
+  });
+
   it('the app gets the stored lists; a fresh copy is not fetched again', async () => {
     const kv = memKV();
     vi.stubGlobal('fetch', vi.fn(async (u: string) => new Response(page(COMPANIES.find((x) => x.url === u)!.id))));

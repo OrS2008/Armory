@@ -96,7 +96,9 @@ export async function refreshLists(kv: KVNamespace, ua: string, list = COMPANIES
 export async function companyLists(kv: KVNamespace | undefined, ua: string, wait?: (p: Promise<unknown>) => void): Promise<CoList[]> {
   if (!kv) return [];
   const d = (await kv.get(KEY, 'json')) as { lists?: CoList[]; at?: number } | null;
-  if (!d || Date.now() - (d.at ?? 0) > 26 * 36e5) {
+  // a company missing from the last read (its site failed) is asked again after an hour, not a day
+  const stale = !d || Date.now() - (d.at ?? 0) > ((d.lists?.length ?? 0) < COMPANIES.length ? 36e5 : 26 * 36e5);
+  if (stale) {
     if (!(await kv.get('fuelcoq'))) {
       await kv.put('fuelcoq', '1', { expirationTtl: 120 });
       const job = refreshLists(kv, ua).catch((e) => { console.error('fuelco', String(e)); return [] as CoList[]; });
