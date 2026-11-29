@@ -47,7 +47,7 @@ export function placeFromPhoton(f: PhotonFeature): Place {
 }
 
 
-export type RouteOut = ReturnType<typeof buildRoute> & { traffic?: { seconds: number; delay: number; live?: boolean }; areas?: string[]; tolls?: boolean };
+export type RouteOut = ReturnType<typeof buildRoute> & { traffic?: { seconds: number; delay: number; live?: boolean }; areas?: string[]; tolls?: boolean; limits?: [number, number, number, number, number][] };
 
 /** Fastest by traffic time when known (else the router's estimate); shortest by distance. */
 export function rank(routes: RouteOut[]) {

@@ -19,14 +19,16 @@ export function thin(line: LonLat[], max: number): LonLat[] {
 export interface Lane { d: string[]; ok: boolean }
 /** Lane guidance for a stretch of road: where it starts (on TomTom's line) and its lanes. */
 export interface LaneSection { at: LonLat; lanes: Lane[] }
-export interface TrafficTime { seconds: number; delay: number; noTraffic: number; lanes: LaneSection[] }
+/** A stretch with one posted limit: start lon/lat, end lon/lat, km/h (same shape as limits.ts). */
+export type SpeedSeg = [number, number, number, number, number];
+export interface TrafficTime { seconds: number; delay: number; noTraffic: number; lanes: LaneSection[]; limits: SpeedSeg[] }
 
 const LANE_DIR: Record<string, string> = {
   STRAIGHT: 'straight', SLIGHT_RIGHT: 'slight-right', RIGHT: 'right', SHARP_RIGHT: 'sharp-right', RIGHT_U_TURN: 'uturn-right',
   SLIGHT_LEFT: 'slight-left', LEFT: 'left', SHARP_LEFT: 'sharp-left', LEFT_U_TURN: 'uturn',
 };
 
-interface TTSection { startPointIndex?: number; sectionType?: string; lanes?: { directions?: string[]; follow?: string }[] }
+interface TTSection { startPointIndex?: number; endPointIndex?: number; maxSpeedLimitInKmh?: number; sectionType?: string; lanes?: { directions?: string[]; follow?: string }[] }
 interface TTRoute {
   summary?: { travelTimeInSeconds?: number; trafficDelayInSeconds?: number; noTrafficTravelTimeInSeconds?: number };
   legs?: { points?: { latitude: number; longitude: number }[] }[];
@@ -49,6 +51,25 @@ export function laneSections(r: TTRoute): LaneSection[] {
   return out;
 }
 
+/** Posted speed limits from a TomTom route (sectionType=speedLimit), neighbours with the same limit merged. */
+export function speedSections(r: TTRoute): SpeedSeg[] {
+  const pts: LonLat[] = [];
+  for (const l of r.legs ?? []) for (const p of l.points ?? []) pts.push([p.longitude, p.latitude]);
+  const out: SpeedSeg[] = [];
+  let prevEnd = -1;
+  for (const s of r.sections ?? []) {
+    if (s.sectionType !== 'SPEED_LIMIT' || s.startPointIndex == null || s.endPointIndex == null) continue;
+    const kmh = Math.round(s.maxSpeedLimitInKmh ?? 0);
+    const a = pts[s.startPointIndex], b = pts[s.endPointIndex];
+    if (!a || !b || !(kmh > 0 && kmh <= 150)) { prevEnd = -1; continue; }
+    const last = out[out.length - 1];
+    if (last && last[4] === kmh && prevEnd === s.startPointIndex) { last[2] = b[0]; last[3] = b[1]; }
+    else out.push([a[0], a[1], b[0], b[1], kmh]);
+    prevEnd = s.endPointIndex;
+  }
+  return out;
+}
+
 /**
  * Travel time with live traffic along a given route: TomTom rebuilds the route
  * through our points (so it times *this* road choice) and returns the timing,
@@ -64,21 +85,27 @@ export async function timeRoute(key: string, line: LonLat[], base = API, departA
   u.searchParams.set('travelMode', 'car');
   u.searchParams.set('computeTravelTimeFor', 'all');
   u.searchParams.set('routeRepresentation', 'polyline');
-  u.searchParams.set('sectionType', 'lanes');
+  u.searchParams.append('sectionType', 'lanes');
+  u.searchParams.append('sectionType', 'speedLimit');
   u.searchParams.set('instructionsType', 'coded'); // lane sections come only with instructions
   // a later departure: typical traffic for that day and hour
   if (departAt && departAt > Date.now() + 60e3) u.searchParams.set('departAt', new Date(departAt).toISOString().replace(/\.\d{3}Z$/, 'Z'));
-  const r = await fetch(u, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ supportingPoints: pts.map(([lon, lat]) => ({ latitude: lat, longitude: lon })) }),
-  });
+  const body = JSON.stringify({ supportingPoints: pts.map(([lon, lat]) => ({ latitude: lat, longitude: lon })) });
+  const go = () => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  let r = await go();
+  // Should the speed-limit sections ever be refused, keep the travel times and lanes without them.
+  if (r.status === 400) {
+    console.error('tomtom route: retry without speed limits', (await r.text().catch(() => '')).slice(0, 200).replace(/key=[^&\s]+/g, 'key=…'));
+    u.searchParams.delete('sectionType');
+    u.searchParams.set('sectionType', 'lanes');
+    r = await go();
+  }
   if (!r.ok) { console.error('tomtom route', r.status, (await r.text().catch(() => '')).slice(0, 300).replace(/key=[^&\s]+/g, 'key=…')); return null; }
   const d = (await r.json().catch(() => null)) as { routes?: TTRoute[] } | null;
   const rt = d?.routes?.[0];
   const s = rt?.summary;
   if (!rt || !s || typeof s.travelTimeInSeconds !== 'number') return null;
-  return { seconds: s.travelTimeInSeconds, delay: s.trafficDelayInSeconds ?? 0, noTraffic: s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds, lanes: laneSections(rt) };
+  return { seconds: s.travelTimeInSeconds, delay: s.trafficDelayInSeconds ?? 0, noTraffic: s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds, lanes: laneSections(rt), limits: speedSections(rt) };
 }
 
 /** Traffic-flow tile (PNG, transparent), coloured by speed relative to free flow. */

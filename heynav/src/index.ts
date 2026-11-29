@@ -23,6 +23,7 @@ import { speedLimits } from './limits';
 import { CATS, nearby, type Cat } from './near';
 import { createTrip, readTrip, updateTrip, validId } from './trips';
 import { tripPage } from './share';
+import { validHost } from './brands';
 
 export interface Env {
   RL_API?: RateLimit;
@@ -34,6 +35,7 @@ export interface Env {
   CAMERAS_URL?: string;  // dev/tests only
   VALHALLA_BASE?: string; // dev/tests only
   TRACE_BASE?: string;    // dev/tests only
+  LOGO_BASE?: string;     // dev/tests only
   OVERPASS_BASE?: string; // dev/tests only
   REPORTS?: KVNamespace; // driver reports
   RL_REPORT?: RateLimit;
@@ -218,10 +220,35 @@ async function finish(env: Env, routes: RouteOut[], router: string, o: object, d
       if (!t) return;
       routes[i]!.traffic = { seconds: Math.round(t.seconds), delay: Math.round(t.delay), live: !later && t.delay > 0 };
       attachLanes(routes[i]!, t.lanes);
+      if (t.limits.length) routes[i]!.limits = t.limits;
     });
   }
   const { best, shortest } = rank(routes);
   return json({ ok: true, routes, best, shortest, router, avoid: o, traffic: routes.some((x) => !!x.traffic), route: routes[best], depart, arrive: arriveBy });
+}
+
+/**
+ * A business's logo (its website icon), for the badges on the map and the place card.
+ * Fetched here so the driver's browser never contacts the icon service; cached a week.
+ */
+async function logo(req: Request, env: Env, url: URL, ctx: ExecutionContext) {
+  const host = (url.searchParams.get('d') ?? '').toLowerCase().replace(/^www\./, '');
+  if (!validHost(host)) return json({ ok: false, error: 'bad_host' }, 400);
+  const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
+  const key = new Request(`https://cache.heynav/logo/v1/${host}`);
+  const hit = cache ? await cache.match(key) : undefined;
+  if (hit) return hit;
+  if (await limited(env, req, 'g')) return json({ ok: false, error: 'rate_limited' }, 429);
+  const u = `${env.LOGO_BASE ?? 'https://t1.gstatic.com/faviconV2'}?client=SOCIAL&type=FAVICON&url=${encodeURIComponent('https://' + host)}&size=128`;
+  const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+  const type = r?.headers.get('content-type') ?? '';
+  const ok = !!r?.ok && /^image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon|gif)$/.test(type);
+  const body = ok ? await r!.arrayBuffer() : null;
+  const res = body && body.byteLength > 100 && body.byteLength < 300000
+    ? new Response(body, { headers: { ...BASE_HEADERS, 'content-type': type, 'cache-control': 'public, max-age=604800', 'cross-origin-resource-policy': 'same-origin' } })
+    : new Response(null, { status: 404, headers: { ...BASE_HEADERS, 'cache-control': 'public, max-age=86400' } });
+  if (cache) ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
 }
 
 /** Posted speed limits along the road ahead (POST {line:[[lon,lat],…]}). */
@@ -469,6 +496,7 @@ export default {
       if (p === '/manifest.webmanifest') return new Response(JSON.stringify(manifest(lang)), { headers: { ...BASE_HEADERS, 'content-type': 'application/manifest+json' } });
       if (p.startsWith('/vendor/') || p.startsWith('/fonts/')) return asset(p.slice(1)) ?? json({ ok: false, error: 'not_found' }, 404);
       if (p === '/api/place/photo') return await photo(req, env, url);
+      if (p === '/api/logo') return await logo(req, env, url, ctx);
       if (p.startsWith('/t/')) return validId(p.slice(3)) ? page(tripPage(lang, p.slice(3))) : json({ ok: false, error: 'not_found' }, 404);
       if (p.startsWith('/api/')) {
         // A custom header makes any cross-site call need a CORS preflight, which is never granted.

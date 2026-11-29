@@ -10,7 +10,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   const br = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const lang = process.env.HN_LANG || 'he';
   const c = await br.newContext({ viewport: { width: 1280, height: 860 }, geolocation: { latitude: 32.0853, longitude: 34.7818, accuracy: 8 }, permissions: ['geolocation'] });
-  await c.addInitScript(() => { try { localStorage.setItem('hn_muted', 'true'); } catch (e) {} });
+  await c.addInitScript((t) => { try { localStorage.setItem('hn_muted', 'true'); if (t) localStorage.setItem('hn_theme', JSON.stringify(t)); } catch (e) {} }, process.env.HN_THEME || '');
   const p = await c.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));

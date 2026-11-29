@@ -37,7 +37,9 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   ok('origin row shows the place, with ✕ back to GPS', (await p.inputValue('#from')).includes('כיכר רבין') && await p.isVisible('#fromx'), await p.inputValue('#from'));
 
   // 3) tap the map → "I'm here"
-  await p.mouse.click(800, 600);
+  // a spot with no place badge under it (tapping a badge opens its card instead)
+  const spot = await p.evaluate(() => { const m = window.__hnmap; for (let y = 600; y < 800; y += 20) for (let x = 700; x < 1000; x += 20) { if (!m.queryRenderedFeatures([[x - 25, y - 25], [x + 25, y + 25]], { layers: ['hn-poi-1', 'hn-poi-2', 'hn-poi-3', 'cams-dot'].filter((l) => m.getLayer(l)) }).length) return { x, y }; } return { x: 800, y: 600 }; });
+  await p.mouse.click(spot.x, spot.y);
   await p.waitForSelector('.maplibregl-popup button.ghost');
   await p.click('.maplibregl-popup button.ghost');
   ok('"I\'m here" from a map tap', (await p.textContent('#gps')).includes('📍'), await p.textContent('#gps'));
