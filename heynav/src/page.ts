@@ -1158,6 +1158,7 @@ function closeSheets(){const was=!!openSheetEl();$('#veil').hidden=true;document
 $('#veil').onclick=closeSheets;
 window.__hnBack=()=>{if(!$('#veil').hidden){closeSheets();return true;}return false;};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
 $('#openset').onclick=()=>{optBtns();themeBtns();openSheet('#setsheet');};
+$('#pprefs').onclick=()=>{optBtns();themeBtns();openSheet('#setsheet');const t=$('#o-tolls');if(t)t.closest('.opt').scrollIntoView({block:'start'});};
 function optBtns(){poiLegend();for(const k of ['pois','tolls','areas','highways','unpaved','limits','chime'])$('#o-'+k).setAttribute('aria-checked',String(!!opts[k]));
   const v=muted?'off':opts.chatty;document.querySelectorAll('[data-voice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.voice===v)));
   document.querySelectorAll('[data-tol]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.tol===opts.tol)));
@@ -1166,15 +1167,17 @@ function optBtns(){poiLegend();for(const k of ['pois','tolls','areas','highways'
   notesRow();
   const n=(opts.xp||[]).length;$('#xprow').hidden=!n;$('#xpsub').textContent=F(L.avoided_n,n);}
 const saveOpts=()=>store.set('hn_opts',opts);
-for(const k of ['highways','unpaved'])$('#o-'+k).onclick=()=>{opts[k]=!opts[k];saveOpts();optBtns();};
+// a route preference changed while a route is shown: plan it again so the change is seen at once
+let prefT=0;const prefChanged=()=>{clearTimeout(prefT);prefT=setTimeout(()=>{if(dest&&(mode==='preview'||mode==='nav')){toast(L.replanning);rePlan();}},700);};
+for(const k of ['highways','unpaved'])$('#o-'+k).onclick=()=>{opts[k]=!opts[k];saveOpts();optBtns();prefChanged();};
 $('#o-limits').onclick=()=>{opts.limits=!opts.limits;saveOpts();optBtns();if(!opts.limits){roadLim=null;limitNow=camLim;showLim();}else if(route&&trk)loadLimits();};
 $('#o-chime').onclick=()=>{opts.chime=!opts.chime;saveOpts();optBtns();if(opts.chime)chime();};
-$('#xpclear').onclick=()=>{opts.xp=[];saveOpts();optBtns();toast(L.saved);};
+$('#xpclear').onclick=()=>{opts.xp=[];saveOpts();optBtns();toast(L.saved);prefChanged();};
 document.querySelectorAll('[data-voice]').forEach(b=>b.onclick=()=>{const v=b.dataset.voice==='less'?'less':b.dataset.voice;muted=v==='off';if(v!=='off')opts.chatty=v;store.set('hn_muted',muted);saveOpts();muteBtn();optBtns();});
 document.querySelectorAll('[data-miclang]').forEach(b=>b.onclick=()=>{opts.micLang=b.dataset.miclang;saveOpts();optBtns();});
 document.querySelectorAll('[data-tol]').forEach(b=>b.onclick=()=>{opts.tol=+b.dataset.tol;saveOpts();optBtns();});
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{opts.view=b.dataset.view;saveOpts();optBtns();if(opts.view!=='3d')map.easeTo({pitch:0,duration:600});});
-for(const [id,k] of [['#o-tolls','tolls'],['#o-areas','areas']])$(id).onclick=()=>{opts[k]=!opts[k];store.set('hn_opts',opts);optBtns();if(map.getLayer('areas-fill'))map.setLayoutProperty('areas-fill','visibility','visible');};
+for(const [id,k] of [['#o-tolls','tolls'],['#o-areas','areas']])$(id).onclick=()=>{opts[k]=!opts[k];store.set('hn_opts',opts);optBtns();if(map.getLayer('areas-fill'))map.setLayoutProperty('areas-fill','visibility','visible');prefChanged();};
 $('#o-pois').onclick=()=>{opts.pois=!opts.pois;store.set('hn_opts',opts);optBtns();poiMode();};
 
 // ---------- driver reports
@@ -1479,7 +1482,7 @@ function themeBtns(){document.querySelectorAll('[data-theme-opt]').forEach(b=>b.
 function sunUp(lon,lat){const rad=Math.PI/180,d=new Date(),day=(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())-Date.UTC(d.getUTCFullYear(),0,0))/864e5;
   const decl=-23.44*Math.cos(rad*360/365*(day+10)),ha=(d.getUTCHours()+d.getUTCMinutes()/60+lon/15-12)*15;
   return Math.asin(Math.sin(lat*rad)*Math.sin(decl*rad)+Math.cos(lat*rad)*Math.cos(decl*rad)*Math.cos(ha*rad))/rad>-2;}
-function applyTheme(){const c=fix?fix.pos:map.getCenter().toArray();const want=themePref==='auto'?(sunUp(c[0],c[1])?'light':'dark'):themePref;
+function applyTheme(){const c=fix?fix.pos:map.getCenter().toArray();if(themePref==='auto')store.set('hn_sunpos',[+c[0].toFixed(1),+c[1].toFixed(1)]);const want=themePref==='auto'?(sunUp(c[0],c[1])?'light':'dark'):themePref;
   if(document.documentElement.getAttribute('data-theme')!==want){document.documentElement.setAttribute('data-theme',want);map.setStyle(styleUrl());}themeBtns();}
 document.querySelectorAll('[data-theme-opt]').forEach(b=>b.onclick=()=>{themePref=b.dataset.themeOpt;store.set('hn_theme',themePref);applyTheme();});
 setInterval(()=>{if(themePref==='auto')applyTheme();},300000);
@@ -1503,7 +1506,7 @@ export function appPage(lang: Lang, origin: string) {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#f3f1ec"><meta name="color-scheme" content="dark light">
 <title>${t.title}</title><link rel="icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
-<script nonce="{{NONCE}}">try{var s=JSON.parse(localStorage.getItem('hn_theme')||'null'),h=new Date().getHours();if(s==='auto')s=h>=6&&h<18?'light':'dark';if(s!=='dark')s='light';document.documentElement.setAttribute('data-theme',s)}catch(e){}</script>
+<script nonce="{{NONCE}}">try{var s=JSON.parse(localStorage.getItem('hn_theme')||'null');if(s==='auto'){/* same rule as the app: is the sun up where the driver last was (Israel if unknown) */var p=JSON.parse(localStorage.getItem('hn_sunpos')||'null')||[34.9,31.8],r=Math.PI/180,d=new Date(),day=(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())-Date.UTC(d.getUTCFullYear(),0,0))/864e5,de=-23.44*Math.cos(r*360/365*(day+10)),ha=(d.getUTCHours()+d.getUTCMinutes()/60+p[0]/15-12)*15;s=Math.asin(Math.sin(p[1]*r)*Math.sin(de*r)+Math.cos(p[1]*r)*Math.cos(de*r)*Math.cos(ha*r))/r>-2?'light':'dark';}if(s!=='dark')s='light';document.documentElement.setAttribute('data-theme',s)}catch(e){}</script>
 <link rel="stylesheet" href="/vendor/maplibre-gl.css"><style>${CSS}</style></head><body>
 <div id="map" role="application" aria-label="Map"></div>
 <section id="search" class="hud" aria-label="${t.where}">
@@ -1534,7 +1537,7 @@ export function appPage(lang: Lang, origin: string) {
   <button type="button" class="moreopts" id="pmore" aria-expanded="false">${t.more_opts} <span aria-hidden="true">▾</span></button>
   <div class="tools" id="ptools" hidden>
     <button type="button" id="psteps">${t.tl_steps}</button><button type="button" id="pfuel">${t.tl_fuel}</button><button type="button" id="pwhen" aria-pressed="false">${t.tl_when}</button>
-    <button type="button" id="sethome">${t.tl_home}</button><button type="button" id="setwork">${t.tl_work}</button><button type="button" id="reverse">${t.tl_rev}</button>
+    <button type="button" id="sethome">${t.tl_home}</button><button type="button" id="setwork">${t.tl_work}</button><button type="button" id="reverse">${t.tl_rev}</button><button type="button" id="pprefs">${t.route_prefs}</button>
   </div>
   <div class="small" id="pmanual" hidden>${t.manual_note}</div>
   <div class="disc">${t.safety}</div>
