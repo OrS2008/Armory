@@ -20,6 +20,7 @@ import { placeInfo, placePhoto } from './place';
 import { geocodeAddress, hasHouseNumber } from './geocode';
 import { addPoints, mailAllowed, changePassword, cleanData, deleteAccount, login, logout, me, register, resendCode, resetPassword, saveData, saveProfile, sessionCookie, verify } from './accounts';
 import { canMail, sendCode } from './mail';
+import { legalPage } from './legal';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
 import { KINDS, addReport, listReports, vote, type Kind } from './reports';
@@ -568,6 +569,7 @@ export default {
       const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update', '/api/auth/register', '/api/auth/verify', '/api/auth/resend', '/api/auth/forgot', '/api/auth/reset', '/api/auth/login', '/api/auth/logout', '/api/me/data', '/api/me/profile', '/api/me/password', '/api/me/delete'].includes(p);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !isReportWrite) return json({ ok: false, error: 'method' }, 405);
       if (p === '/') return page(appPage(lang, url.origin));
+      if (p === '/terms' || p === '/privacy') return page(legalPage(p === '/terms' ? 'terms' : 'privacy', lang));
       if (p === '/icon.svg') return new Response(iconSvg(), { headers: { ...BASE_HEADERS, 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
       if (p === '/manifest.webmanifest') return new Response(JSON.stringify(manifest(lang)), { headers: { ...BASE_HEADERS, 'content-type': 'application/manifest+json' } });
       if (p.startsWith('/vendor/') || p.startsWith('/fonts/')) return asset(p.slice(1)) ?? json({ ok: false, error: 'not_found' }, 404);

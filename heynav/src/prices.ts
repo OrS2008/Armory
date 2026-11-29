@@ -1,5 +1,5 @@
 /**
- * Fuel prices at stations, reported by drivers (as Waze does): in Israel no public
+ * Fuel prices at stations, reported by drivers: in Israel no public
  * source gives current prices per station. Only 95 petrol has a regulated maximum
  * (OFFICIAL below), set monthly by the Ministry of Energy; diesel is not regulated.
  *

@@ -96,4 +96,4 @@ npm run deploy
 ```
 בדיקת קצה־לקצה מקומית: `node qa/relay.cjs` ו-`npx wrangler dev --port 8795` (עם `.dev.vars` שמפנה ל-relay), ואז `node qa/e2e.cjs` (וגם `e2e-drive`, `e2e-turns`, `e2e-features`, `e2e-sizes`, `e2e-logos` ועוד). הבדיקות מדמות נסיעה דרך `window.__hn.sim()`; אין לזה כפתור באפליקציה.
 
-HeyNav אינו קשור ל-Waze, ל-Google או ל-Tesla.
+HeyNav הוא מוצר עצמאי ואינו קשור לשום שירות ניווט אחר.

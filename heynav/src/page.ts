@@ -1470,6 +1470,7 @@ export function appPage(lang: Lang, origin: string) {
     <button class="btn outline" type="button" id="aalt">${t.sign_up}</button>
     <button class="linkbtn" type="button" id="aforgot" data-m="login">${t.forgot_pw}</button>
     <div class="small" data-m="register">${t.acct_rules}</div>
+    <div class="small" data-m="register">${t.agree_terms}</div>
   </form>
 </section>
 <section id="profsheet" class="sheet" hidden role="dialog" aria-label="${t.profile}">
@@ -1548,7 +1549,7 @@ export function appPage(lang: Lang, origin: string) {
   <div class="opt"><div class="seg" role="group" aria-label="${t.theme}"><button type="button" data-theme-opt="light">☀️ ${t.day}</button><button type="button" data-theme-opt="dark">🌙 ${t.night}</button><button type="button" data-theme-opt="auto">◐ ${t.auto}</button></div>
   <div class="seg" role="group" aria-label="${t.language}"><button type="button" data-lang="he" aria-pressed="${lang === 'he'}">עברית</button><button type="button" data-lang="en" aria-pressed="${lang === 'en'}">English</button></div></div>
   </div>
-  <div class="disc">${t.safety}<br>${t.disclaimer}<br>${t.cams_credit}</div>
+  <div class="disc">${t.safety}<br>${t.disclaimer}<br>${t.cams_credit}<br><a href="/terms">${t.terms}</a> · <a href="/privacy">${t.privacy}</a></div>
 </section>
 <section id="stepsheet" class="sheet" hidden role="dialog" aria-label="${t.steps_title}">
   <h2>${t.steps_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
