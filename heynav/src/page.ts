@@ -2,6 +2,7 @@ import { navCore } from './core';
 import { dict, type Lang } from './i18n';
 import { AREA_A } from './areas.gen';
 import { BRANDS } from './brands';
+import { AVATAR_COLORS, AVATAR_EMOJI } from './accounts';
 
 const TILES = 'https://tiles.openfreemap.org';
 
@@ -218,6 +219,19 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
 .amsg{color:var(--fg2);font-size:var(--t-sm)}
 .linkbtn{all:unset;cursor:pointer;justify-self:center;color:var(--brand-ink);font-size:var(--t-sm);font-weight:600;padding:var(--s2)}
 .opt.acct .btn{min-height:42px;padding:0 var(--s4)}
+.opt.acct .acctx{flex:1;min-width:0}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:24px;line-height:1;flex:none;background:var(--brand);color:#fff;font-weight:700}
+.av.big{width:72px;height:72px;font-size:40px}
+.phead{display:flex;gap:var(--s4);align-items:center;margin:var(--s2) 0 var(--s4)}.phead b{display:block;font-size:var(--t-lg)}.phead small{color:var(--muted)}
+.avgrid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.avgrid button{all:unset;cursor:pointer;aspect-ratio:1;display:grid;place-items:center;font-size:24px;border-radius:12px;background:var(--card2)}
+.avgrid button[aria-checked=true]{outline:3px solid var(--brand);background:var(--brand-soft)}
+.avcols{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.avcols button{all:unset;cursor:pointer;width:34px;height:34px;border-radius:50%}
+.avcols button[aria-checked=true]{outline:3px solid var(--fg);outline-offset:2px}
+.pmore{margin-top:var(--s3);border-top:1px solid var(--line);padding-top:var(--s3)}.pmore summary{cursor:pointer;font-weight:600;color:var(--fg2);padding:var(--s2) 0}
+.pmore.danger summary{color:var(--bad)}
+#psignout{width:100%;margin-top:var(--s3)}
 .group{background:var(--card);border-radius:var(--r);box-shadow:var(--sh-1);padding:0 var(--s4)}
 .opt{display:flex;gap:var(--s3);align-items:center;justify-content:space-between;padding:var(--s3) 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .group>.opt:last-child,.group>.opt:has(+ .poileg:last-child){border-bottom:0}
@@ -978,7 +992,8 @@ map.on('click','cams-dot',(e)=>{const f=e.features&&e.features[0];if(!f)return;c
 function openSheet(id){$('#veil').hidden=false;$(id).hidden=false;}
 // ---------- account (optional): username + password; keeps home, work and favourites on every device
 let me=null,syncT=null;
-function acctUi(){$('#acctname').textContent=me?F(L.acct_hello,me.name):L.acct_out;$('#acctsub').textContent=me?F(L.acct_points,me.points):L.acct_out_sub;$('#acctbtn').textContent=me?L.sign_out:L.sign_in;}
+function avEl(el,u){const a=u&&u.avatar;el.textContent=a?a.e:((u&&(u.nick||u.email)||'?')[0]||'?').toUpperCase();el.style.background=a?a.c:'';}
+function acctUi(){const av=$('#acctav');av.hidden=!me;if(me)avEl(av,me);$('#acctname').textContent=me?(me.nick||me.email):L.acct_out;$('#acctsub').textContent=me?F(L.acct_points,me.points):L.acct_out_sub;$('#acctbtn').textContent=me?L.profile:L.sign_in;}
 function localData(){return{home:store.get('hn_home',null),work:store.get('hn_work',null),favs:store.get('hn_favs',[])};}
 async function acctPost(path,body){const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'x-hn':'1','content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({ok:false,error:'net'}));if(!r.ok||!d.ok){const e=new Error(d.error||'net');throw e;}return d;}
 /** After signing in: what the account has wins; places only on this device are added to it. */
@@ -992,29 +1007,49 @@ fetch('/api/me',{headers:{'x-hn':'1'},credentials:'same-origin'}).then(r=>r.json
 let amode='login',awho='';
 function aMode(m,msg){amode=m;const f=$('#acctform');f.dataset.mode=m;f.querySelectorAll('[data-m]').forEach(el=>el.hidden=!el.dataset.m.split(' ').includes(m));
   $('#aerr').hidden=true;const g=$('#amsg');g.hidden=!msg;g.textContent=msg||'';
-  $('#aul').textContent=m==='register'?L.username:L.user_or_email;$('#apl').textContent=m==='reset'?L.new_password:L.password;
+  $('#apl').textContent=m==='reset'?L.new_password:L.password;
   $('#ap').setAttribute('autocomplete',m==='login'?'current-password':'new-password');
   $('#ago').textContent={login:L.sign_in,register:L.sign_up,code:L.confirm,forgot:L.send_code,reset:L.save_password}[m];
   $('#aalt').textContent={login:L.sign_up,register:L.have_account,code:L.resend_code,forgot:L.have_account,reset:L.resend_code}[m];
   setTimeout(()=>{const first=[...f.querySelectorAll('label:not([hidden]) input')][0];if(first)first.focus();},50);}
-$('#acctbtn').onclick=async()=>{if(me){try{await acctPost('/api/auth/logout',{});}catch(e){}me=null;acctUi();return;}$('#setsheet').hidden=true;openSheet('#acctsheet');aMode('login');};
-const aErr=(err)=>{const e=$('#aerr');e.textContent=L['acct_err_'+err.message]||L.acct_err_net;e.hidden=false;};
-async function aDone(d){$('#ap').value='';$('#ac').value='';await signedIn(d.user);closeSheets();toast(F(L.acct_hello,d.user.name));}
-$('#acctform').onsubmit=async(ev)=>{ev.preventDefault();const au=$('#au').value.trim(),pw=$('#ap').value,code=$('#ac').value.trim();$('#aerr').hidden=true;
+$('#acctbtn').onclick=()=>{$('#setsheet').hidden=true;if(me){openProfile(false);return;}openSheet('#acctsheet');aMode('login');};
+const aErr=(err,id)=>{const e=$(id||'#aerr');e.textContent=L['acct_err_'+err.message]||L.acct_err_net;e.hidden=false;};
+async function aDone(d){$('#ap').value='';$('#ac').value='';await signedIn(d.user);closeSheets();if(d.fresh||!d.user.nick)openProfile(true);else toast(F(L.acct_hello,d.user.nick));}
+$('#acctform').onsubmit=async(ev)=>{ev.preventDefault();const email=$('#au').value.trim(),pw=$('#ap').value,code=$('#ac').value.trim();$('#aerr').hidden=true;
   try{
-    if(amode==='login')await aDone(await acctPost('/api/auth/login',{name:au,password:pw}));
-    else if(amode==='register'){const d=await acctPost('/api/auth/register',{name:au,email:$('#ae').value.trim(),password:pw});awho=d.name;aMode('code',F(L.code_sent,d.email));}
-    else if(amode==='code')await aDone(await acctPost('/api/auth/verify',{name:awho,code}));
-    else if(amode==='forgot'){const d=await acctPost('/api/auth/forgot',{name:au});awho=au;aMode('reset',d.email?F(L.code_sent,d.email):L.code_sent_any);}
-    else if(amode==='reset')await aDone(await acctPost('/api/auth/reset',{name:awho,code,password:pw}));
+    if(amode==='login')await aDone(await acctPost('/api/auth/login',{email,password:pw}));
+    else if(amode==='register'){const d=await acctPost('/api/auth/register',{email,password:pw});awho=email;aMode('code',F(L.code_sent,d.email));}
+    else if(amode==='code')await aDone(await acctPost('/api/auth/verify',{email:awho,code}));
+    else if(amode==='forgot'){const d=await acctPost('/api/auth/forgot',{email});awho=email;aMode('reset',d.email?F(L.code_sent,d.email):L.code_sent_any);}
+    else if(amode==='reset')await aDone(await acctPost('/api/auth/reset',{email:awho,code,password:pw}));
   }catch(err){
-    if(err.message==='unverified'){awho=au;aMode('code',L.acct_err_unverified);try{await acctPost('/api/auth/resend',{name:au});}catch(e){}return;}
+    if(err.message==='unverified'){awho=email;aMode('code',L.acct_err_unverified);try{await acctPost('/api/auth/resend',{email});}catch(e){}return;}
     if(err.message==='already'){aMode('login',L.acct_err_already);return;}
     aErr(err);}};
 $('#aalt').onclick=async()=>{
   if(amode==='login')aMode('register');else if(amode==='register'||amode==='forgot')aMode('login');
-  else{try{await acctPost(amode==='code'?'/api/auth/resend':'/api/auth/forgot',{name:awho});toast(L.code_resent);}catch(err){aErr(err);}}};
-$('#aforgot').onclick=()=>{$('#au').value=$('#au').value.trim();aMode('forgot');};
+  else{try{await acctPost(amode==='code'?'/api/auth/resend':'/api/auth/forgot',{email:awho});toast(L.code_resent);}catch(err){aErr(err);}}};
+$('#aforgot').onclick=()=>aMode('forgot');
+// profile: nickname, avatar (an emoji on a colour), points, password, sign out, delete
+let pAv=null;
+function avPick(){const a=pAv||{e:AV_E[0],c:AV_C[0]};
+  $('#avemoji').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(!!pAv&&b.textContent===a.e)));
+  $('#avcolor').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(!!pAv&&b.dataset.c===a.c)));
+  avEl($('#pav'),{...me,nick:$('#pn').value.trim()||me.nick,avatar:pAv});}
+function openProfile(welcome){if(!me)return;pAv=me.avatar;$('#pn').value=me.nick||'';$('#pwelcome').hidden=!welcome;
+  $('#pnick').textContent=me.nick||me.email;$('#pmeta').textContent=F(L.acct_points,me.points)+' · '+me.email;
+  ['#perr','#pwerr','#delerr'].forEach(x=>$(x).hidden=true);document.querySelectorAll('#profsheet details').forEach(d=>d.open=false);
+  const ge=$('#avemoji');if(!ge.children.length){AV_E.forEach(e=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.textContent=e;b.onclick=()=>{pAv={e,c:(pAv&&pAv.c)||AV_C[0]};avPick();};ge.appendChild(b);});
+    AV_C.forEach(c=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.dataset.c=c;b.style.background=c;b.setAttribute('aria-label',c);b.onclick=()=>{pAv={e:(pAv&&pAv.e)||AV_E[0],c};avPick();};$('#avcolor').appendChild(b);});}
+  avPick();openSheet('#profsheet');if(welcome)setTimeout(()=>$('#pn').focus(),60);}
+$('#pn').addEventListener('input',avPick);
+$('#profform').onsubmit=async(ev)=>{ev.preventDefault();$('#perr').hidden=true;
+  try{const d=await acctPost('/api/me/profile',{nick:$('#pn').value.trim(),avatar:pAv});me={...me,...d.user};acctUi();closeSheets();toast(L.profile_saved);}catch(err){aErr(err,'#perr');}};
+$('#pwform').onsubmit=async(ev)=>{ev.preventDefault();$('#pwerr').hidden=true;
+  try{await acctPost('/api/me/password',{old:$('#pw0').value,password:$('#pw1').value});$('#pw0').value='';$('#pw1').value='';closeSheets();toast(L.pw_changed);}catch(err){aErr(err,'#pwerr');}};
+$('#psignout').onclick=async()=>{try{await acctPost('/api/auth/logout',{});}catch(e){}me=null;acctUi();closeSheets();};
+$('#delform').onsubmit=async(ev)=>{ev.preventDefault();$('#delerr').hidden=true;
+  try{await acctPost('/api/me/delete',{password:$('#pdel').value});$('#pdel').value='';me=null;acctUi();closeSheets();toast(L.deleted);}catch(err){aErr(err,'#delerr');}};
 function closeSheets(){$('#veil').hidden=true;document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);}
 $('#veil').onclick=closeSheets;
 window.__hnBack=()=>{if(!$('#veil').hidden){closeSheets();return true;}return false;};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
@@ -1427,8 +1462,7 @@ export function appPage(lang: Lang, origin: string) {
   <h2>${t.account}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <form id="acctform" class="acctform" autocomplete="on" data-mode="login">
     <div class="small amsg" id="amsg" hidden></div>
-    <label data-m="login register forgot"><span id="aul">${t.user_or_email}</span><input id="au" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="120"></label>
-    <label data-m="register">${t.email}<input id="ae" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120"></label>
+    <label data-m="login register forgot">${t.email}<input id="au" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="120"></label>
     <label data-m="code reset">${t.code}<input id="ac" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*"></label>
     <label data-m="login register reset"><span id="apl">${t.password}</span><input id="ap" name="password" type="password" autocomplete="current-password" maxlength="128"></label>
     <div class="aerr" id="aerr" role="alert" hidden></div>
@@ -1437,6 +1471,36 @@ export function appPage(lang: Lang, origin: string) {
     <button class="linkbtn" type="button" id="aforgot" data-m="login">${t.forgot_pw}</button>
     <div class="small" data-m="register">${t.acct_rules}</div>
   </form>
+</section>
+<section id="profsheet" class="sheet" hidden role="dialog" aria-label="${t.profile}">
+  <h2>${t.profile}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
+  <div class="small amsg" id="pwelcome" hidden>${t.profile_welcome}</div>
+  <div class="phead"><div class="av big" id="pav"></div><div><b id="pnick"></b><small id="pmeta"></small></div></div>
+  <form id="profform" class="acctform">
+    <label>${t.nick}<input id="pn" maxlength="20" autocomplete="nickname" placeholder="${t.nick_hint}"></label>
+    <div class="kicker">${t.avatar}</div>
+    <div class="avgrid" id="avemoji" role="radiogroup" aria-label="${t.avatar}"></div>
+    <div class="avcols" id="avcolor" role="radiogroup"></div>
+    <div class="aerr" id="perr" role="alert" hidden></div>
+    <button class="btn primary big" type="submit">${t.save}</button>
+  </form>
+  <details class="pmore"><summary>${t.change_pw}</summary>
+    <form id="pwform" class="acctform">
+      <label>${t.current_pw}<input id="pw0" type="password" autocomplete="current-password" maxlength="128"></label>
+      <label>${t.new_password}<input id="pw1" type="password" autocomplete="new-password" maxlength="128"></label>
+      <div class="aerr" id="pwerr" role="alert" hidden></div>
+      <button class="btn outline" type="submit">${t.change_pw}</button>
+    </form>
+  </details>
+  <button class="btn outline" type="button" id="psignout">${t.sign_out}</button>
+  <details class="pmore danger"><summary>${t.delete_acct}</summary>
+    <form id="delform" class="acctform">
+      <div class="small">${t.delete_confirm}</div>
+      <label>${t.password}<input id="pdel" type="password" autocomplete="current-password" maxlength="128"></label>
+      <div class="aerr" id="delerr" role="alert" hidden></div>
+      <button class="btn endbtn" type="submit">${t.delete_acct}</button>
+    </form>
+  </details>
 </section>
 <section id="repsheet" class="sheet" hidden role="dialog" aria-label="${t.report_title}">
   <h2>${t.report_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
@@ -1455,7 +1519,7 @@ export function appPage(lang: Lang, origin: string) {
 <section id="setsheet" class="sheet" hidden role="dialog" aria-label="${t.settings}">
   <h2>${t.settings}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="kicker sect">${t.account}</div>
-  <div class="group"><div class="opt acct"><div><b id="acctname">${t.acct_out}</b><small id="acctsub">${t.acct_out_sub}</small></div><button class="btn soft" type="button" id="acctbtn">${t.sign_in}</button></div></div>
+  <div class="group"><div class="opt acct"><div class="av" id="acctav" hidden></div><div class="acctx"><b id="acctname">${t.acct_out}</b><small id="acctsub">${t.acct_out_sub}</small></div><button class="btn soft" type="button" id="acctbtn">${t.sign_in}</button></div></div>
   <div class="kicker sect">${t.route_opts}</div>
   <div class="group">
   <div class="opt"><div><b>${t.avoid_tolls}</b><small>${t.avoid_tolls_sub}</small></div><button class="tog" type="button" role="switch" id="o-tolls" aria-checked="false" aria-label="${t.avoid_tolls}"></button></div>
@@ -1554,7 +1618,7 @@ export function appPage(lang: Lang, origin: string) {
 <div id="toast" role="status" hidden></div>
 <script type="module" nonce="{{NONCE}}">
 import * as ml from '/vendor/maplibre-gl.mjs';
-const L=${L};const LANG=${JSON.stringify(lang)};const BUILD=${JSON.stringify(BUILD)};const TILES=${JSON.stringify(TILES)};const SIMX=${simx};const AREAS=${JSON.stringify(AREA_A)};const BRANDS=${JSON.stringify(BRANDS).replace(/</g, '\\u003c')};
+const L=${L};const AV_E=${JSON.stringify(AVATAR_EMOJI)};const AV_C=${JSON.stringify(AVATAR_COLORS)};const LANG=${JSON.stringify(lang)};const BUILD=${JSON.stringify(BUILD)};const TILES=${JSON.stringify(TILES)};const SIMX=${simx};const AREAS=${JSON.stringify(AREA_A)};const BRANDS=${JSON.stringify(BRANDS).replace(/</g, '\\u003c')};
 ${app}
 </script></body></html>`;
 }

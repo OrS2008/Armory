@@ -18,7 +18,7 @@ import { incidents, timeRoute, trafficTile } from './traffic';
 import { fuelOnRoute, fuelTomTom } from './fuel';
 import { placeInfo, placePhoto } from './place';
 import { geocodeAddress, hasHouseNumber } from './geocode';
-import { addPoints, cleanData, login, logout, me, register, resendCode, resetPassword, saveData, sessionCookie, verify } from './accounts';
+import { addPoints, changePassword, cleanData, deleteAccount, login, logout, me, register, resendCode, resetPassword, saveData, saveProfile, sessionCookie, verify } from './accounts';
 import { canMail, sendCode } from './mail';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
@@ -434,19 +434,27 @@ async function account(req: Request, env: Env, url: URL, p: string, lang: Lang) 
   const fail = (e: string, extra: object = {}) => json({ ok: false, error: e, ...extra }, e === 'taken' || e === 'email_taken' ? 409 : e === 'locked' || e === 'wait' ? 429 : e === 'mail_failed' || e === 'no_mail' ? 503 : 400);
   if (p === '/api/auth/register') {
     if (!canMail(env)) return fail('no_mail');
-    const r = await register(kv, mail, body.name, body.email, body.password);
+    const r = await register(kv, mail, body.email, body.password);
     return 'error' in r ? fail(String(r.error)) : json({ ok: true, ...r });
   }
   if (p === '/api/auth/resend' || p === '/api/auth/forgot') {
-    const r = await resendCode(kv, mail, body.name, p === '/api/auth/forgot' ? 'reset' : 'verify');
+    const r = await resendCode(kv, mail, body.email, p === '/api/auth/forgot' ? 'reset' : 'verify');
     return 'error' in r ? fail(r.error) : json(r);
   }
   if (p === '/api/auth/login' || p === '/api/auth/verify' || p === '/api/auth/reset') {
-    const r = p === '/api/auth/login' ? await login(kv, body.name, body.password)
-      : p === '/api/auth/verify' ? await verify(kv, body.name, body.code)
-      : await resetPassword(kv, body.name, body.code, body.password);
+    const r = p === '/api/auth/login' ? await login(kv, body.email, body.password)
+      : p === '/api/auth/verify' ? await verify(kv, body.email, body.code)
+      : await resetPassword(kv, body.email, body.code, body.password);
     if ('error' in r) { const { error, ...extra } = r; return fail(String(error), extra); }
-    return withCookie(json({ ok: true, user: r.user }), r.token);
+    return withCookie(json({ ok: true, user: r.user, fresh: 'fresh' in r }), r.token);
+  }
+  if (p === '/api/me/profile' || p === '/api/me/password' || p === '/api/me/delete') {
+    const r = p === '/api/me/profile' ? await saveProfile(kv, req, body.nick, body.avatar)
+      : p === '/api/me/password' ? await changePassword(kv, req, body.old, body.password)
+      : await deleteAccount(kv, req, body.password);
+    if ('error' in r) return r.error === 'signed_out' ? json({ ok: false, error: r.error }, 401) : fail(String(r.error));
+    const res = json({ ok: true, ...r });
+    return p === '/api/me/delete' ? withCookie(res, null) : res;
   }
   if (p === '/api/me/data') {
     const d = cleanData(body.data);
@@ -551,7 +559,7 @@ export default {
     const lang = pickLang(req, url);
     try {
       const p = url.pathname;
-      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update', '/api/auth/register', '/api/auth/verify', '/api/auth/resend', '/api/auth/forgot', '/api/auth/reset', '/api/auth/login', '/api/auth/logout', '/api/me/data'].includes(p);
+      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update', '/api/auth/register', '/api/auth/verify', '/api/auth/resend', '/api/auth/forgot', '/api/auth/reset', '/api/auth/login', '/api/auth/logout', '/api/me/data', '/api/me/profile', '/api/me/password', '/api/me/delete'].includes(p);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !isReportWrite) return json({ ok: false, error: 'method' }, 405);
       if (p === '/') return page(appPage(lang, url.origin));
       if (p === '/icon.svg') return new Response(iconSvg(), { headers: { ...BASE_HEADERS, 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
@@ -580,7 +588,7 @@ export default {
         if (p === '/api/limits' && req.method === 'POST') return await limits(req, env);
         if (p === '/api/near') return await near(req, env, url, lang);
         if (p === '/api/trip' || p === '/api/trip/update') return await trip(req, env, url, p);
-        if (p === '/api/me' || p.startsWith('/api/auth/') || p === '/api/me/data') return await account(req, env, url, p, lang);
+        if (p === '/api/me' || p.startsWith('/api/auth/') || p.startsWith('/api/me/')) return await account(req, env, url, p, lang);
       }
       return json({ ok: false, error: 'not_found' }, 404);
     } catch (e) {

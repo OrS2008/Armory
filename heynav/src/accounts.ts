@@ -1,6 +1,7 @@
 /**
- * Optional user accounts: username, email and password. A new account must be confirmed with
- * a 6-digit code sent by email; the same email gives a code to reset a forgotten password.
+ * Optional user accounts: sign-up is an email and a password, confirmed with a 6-digit code
+ * sent by email (the same email gives a code to reset a forgotten password). After signing in,
+ * the profile adds a nickname and an avatar (an emoji on a colour: nothing is uploaded).
  * The app works fully without an account; an account keeps home, work and favourites across
  * devices and collects points for reports.
  *
@@ -11,8 +12,9 @@
 
 export interface SavedPlace { name: string; detail?: string; lon: number; lat: number }
 export interface UserData { home?: SavedPlace | null; work?: SavedPlace | null; favs?: SavedPlace[] }
-interface UserRec { name: string; email: string; verified: boolean; salt: string; hash: string; created: number; points: number; data?: UserData }
-export interface PublicUser { name: string; email: string; points: number; created: number; data: UserData }
+export interface Avatar { e: string; c: string }
+interface UserRec { email: string; nick?: string; avatar?: Avatar; verified: boolean; salt: string; hash: string; created: number; points: number; data?: UserData }
+export interface PublicUser { email: string; nick: string; avatar: Avatar | null; points: number; created: number; data: UserData }
 interface CodeRec { h: string; exp: number; tries: number; sent: number }
 
 export const SESSION_COOKIE = 'hn_s';
@@ -22,14 +24,16 @@ const CODE_TTL = 15 * 60, CODE_TRIES = 5, RESEND_AFTER = 60e3;
 const LOCK_AFTER = 8, LOCK_TTL = 15 * 60;
 const enc = new TextEncoder();
 
-export const NAME_RE = /^[\p{L}\p{N}_.-]{3,20}$/u;
+export const NICK_RE = /^[\p{L}\p{N}_. -]{2,20}$/u;
+export const AVATAR_EMOJI = ['🚗', '🚙', '🏎️', '🏍️', '🚕', '🚐', '🚚', '🚲', '🦊', '🐱', '🐶', '🦁', '🐼', '🐸', '🦉', '🐬', '⭐', '🔥', '🌊', '🌵', '🍀', '⚡', '🎧', '😎'];
+export const AVATAR_COLORS = ['#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#eab308', '#22c55e', '#64748b'];
 const EMAIL_RE = /^[^\s@<>"]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
-const nameKey = (name: string) => 'user:' + name.normalize('NFC').toLowerCase();
-const emailKey = (email: string) => 'email:' + email.trim().toLowerCase();
+const userKey = (email: string) => 'user:' + email.trim().toLowerCase();
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const unhex = (s: string) => new Uint8Array((s.match(/../g) ?? []).map((h) => parseInt(h, 16)));
 
-export function checkName(name: unknown): name is string { return typeof name === 'string' && NAME_RE.test(name.normalize('NFC')); }
+export function checkNick(n: unknown): n is string { return typeof n === 'string' && NICK_RE.test(n.normalize('NFC').trim()) && n.trim().length >= 2; }
+export function checkAvatar(a: unknown): a is Avatar { const o = a as Avatar | null; return !!o && AVATAR_EMOJI.includes(o.e) && AVATAR_COLORS.includes(o.c); }
 export function checkEmail(email: unknown): email is string { return typeof email === 'string' && email.length <= 120 && EMAIL_RE.test(email.trim()); }
 export function checkPassword(pw: unknown): pw is string { return typeof pw === 'string' && pw.length >= 8 && pw.length <= 128; }
 
@@ -39,7 +43,7 @@ async function hashPw(pw: string, salt: Uint8Array): Promise<string> {
 }
 const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 function sameHex(a: string, b: string) { let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; }
-const pub = (u: UserRec): PublicUser => ({ name: u.name, email: u.email, points: u.points, created: u.created, data: u.data ?? {} });
+const pub = (u: UserRec): PublicUser => ({ email: u.email, nick: u.nick ?? '', avatar: u.avatar ?? null, points: u.points, created: u.created, data: u.data ?? {} });
 /** "or***@gmail.com": enough to recognise, not to read. */
 export const maskEmail = (e: string) => e.replace(/^(.{1,2})[^@]*(@.*)$/, '$1***$2');
 
@@ -56,10 +60,9 @@ export function tokenOf(req: Request): string | null {
   return m ? m[1]! : null;
 }
 
-/** A username or an email → the account's key. */
-async function findKey(kv: KVNamespace, who: string): Promise<string | null> {
-  if (who.includes('@')) return checkEmail(who) ? await kv.get(emailKey(who)) : null;
-  return checkName(who) ? nameKey(who) : null;
+/** The email → the account's key (null if it isn't an email). */
+async function findKey(_kv: KVNamespace, who: string): Promise<string | null> {
+  return checkEmail(who) ? userKey(who) : null;
 }
 const getRec = async (kv: KVNamespace, k: string | null) => (k ? ((await kv.get(k, 'json')) as UserRec | null) : null);
 const putRec = (kv: KVNamespace, k: string, u: UserRec) => kv.put(k, JSON.stringify(u), u.verified ? undefined : { expirationTtl: PENDING_TTL });
@@ -89,41 +92,39 @@ async function useCode(kv: KVNamespace, k: string, kind: 'verify' | 'reset', cod
 
 export type Mailer = (to: string, code: string, kind: 'verify' | 'reset') => Promise<boolean>;
 
-/** Sign-up: the account waits for the code sent to the email. */
-export async function register(kv: KVNamespace, mail: Mailer, name: unknown, email: unknown, pw: unknown, now = Date.now()) {
-  if (!checkName(name)) return { error: 'bad_name' as const };
+/** Sign-up: the account waits for the code sent to the email. An unconfirmed sign-up can be redone. */
+export async function register(kv: KVNamespace, mail: Mailer, email: unknown, pw: unknown, now = Date.now()) {
   if (!checkEmail(email)) return { error: 'bad_email' as const };
   if (!checkPassword(pw)) return { error: 'bad_password' as const };
-  const k = nameKey(name), em = email.trim().toLowerCase();
-  if (await kv.get(k)) return { error: 'taken' as const };
-  if (await kv.get(emailKey(em))) return { error: 'email_taken' as const };
+  const em = email.trim().toLowerCase(), k = userKey(em);
+  const old = await getRec(kv, k);
+  if (old?.verified) return { error: 'email_taken' as const };
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const u: UserRec = { name: name.normalize('NFC'), email: em, verified: false, salt: hex(salt), hash: await hashPw(pw, salt), created: now, points: 0, data: {} };
+  const u: UserRec = { email: em, verified: false, salt: hex(salt), hash: await hashPw(pw, salt), created: now, points: 0, data: {} };
   const code = await newCode(kv, k, 'verify', now);
-  if (!code || !(await mail(em, code, 'verify'))) return { error: 'mail_failed' as const };
+  if (!code) return { error: 'wait' as const };
+  if (!(await mail(em, code, 'verify'))) return { error: 'mail_failed' as const };
   await putRec(kv, k, u);
-  return { pending: true as const, name: u.name, email: maskEmail(em) };
+  return { pending: true as const, email: maskEmail(em) };
 }
 
 /** The code from the email confirms the account and signs in. */
-export async function verify(kv: KVNamespace, name: unknown, code: unknown, now = Date.now()) {
-  if (typeof name !== 'string') return { error: 'expired' as const };
-  const k = await findKey(kv, name);
+export async function verify(kv: KVNamespace, email: unknown, code: unknown, now = Date.now()) {
+  if (typeof email !== 'string') return { error: 'expired' as const };
+  const k = await findKey(kv, email.trim());
   const u = await getRec(kv, k);
   if (!k || !u) return { error: 'expired' as const };
   if (u.verified) return { error: 'already' as const };
   const r = await useCode(kv, k, 'verify', code, now);
   if (r !== 'ok') return { error: r };
-  if (await kv.get(emailKey(u.email))) return { error: 'email_taken' as const };
   u.verified = true;
   await putRec(kv, k, u);
-  await kv.put(emailKey(u.email), k);
-  return { user: pub(u), token: await newSession(kv, k) };
+  return { user: pub(u), token: await newSession(kv, k), fresh: true };
 }
 
 /** Another code (a minute apart) for confirming the account or resetting the password. */
 export async function resendCode(kv: KVNamespace, mail: Mailer, who: unknown, kind: 'verify' | 'reset', now = Date.now()) {
-  if (typeof who !== 'string' || who.length > 120) return { error: 'bad_name' as const };
+  if (typeof who !== 'string' || who.length > 120) return { error: 'bad_email' as const };
   const k = await findKey(kv, who.trim());
   const u = await getRec(kv, k);
   // the answer is the same whether or not the account exists, so names and emails can't be probed
@@ -161,7 +162,7 @@ export async function login(kv: KVNamespace, who: unknown, pw: unknown) {
   const h = await hashPw(pw, u ? unhex(u.salt) : new Uint8Array(16));
   if (!u || !sameHex(h, u.hash)) { await kv.put(lk, String(fails + 1), { expirationTtl: LOCK_TTL }); return { error: 'wrong' as const }; }
   if (fails) await kv.delete(lk);
-  if (!u.verified) return { error: 'unverified' as const, name: u.name, email: maskEmail(u.email) };
+  if (!u.verified) return { error: 'unverified' as const, email: maskEmail(u.email) };
   return { user: pub(u), token: await newSession(kv, k!) };
 }
 
@@ -198,6 +199,38 @@ export async function saveData(kv: KVNamespace, req: Request, data: UserData) {
   await putRec(kv, r[0], r[1]);
   return pub(r[1]);
 }
+/** Nickname and avatar. */
+export async function saveProfile(kv: KVNamespace, req: Request, nick: unknown, avatar: unknown) {
+  const r = await recOf(kv, req);
+  if (!r) return { error: 'signed_out' as const };
+  if (!checkNick(nick)) return { error: 'bad_nick' as const };
+  if (avatar != null && !checkAvatar(avatar)) return { error: 'bad_avatar' as const };
+  r[1].nick = nick.normalize('NFC').trim().replace(/\s+/g, ' ');
+  r[1].avatar = avatar ? { e: (avatar as Avatar).e, c: (avatar as Avatar).c } : undefined;
+  await putRec(kv, r[0], r[1]);
+  return { user: pub(r[1]) };
+}
+/** A new password, with the current one. */
+export async function changePassword(kv: KVNamespace, req: Request, old: unknown, pw: unknown) {
+  const r = await recOf(kv, req);
+  if (!r) return { error: 'signed_out' as const };
+  if (!checkPassword(pw)) return { error: 'bad_password' as const };
+  if (typeof old !== 'string' || !sameHex(await hashPw(old, unhex(r[1].salt)), r[1].hash)) return { error: 'wrong' as const };
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  r[1].salt = hex(salt); r[1].hash = await hashPw(pw, salt);
+  await putRec(kv, r[0], r[1]);
+  return { ok: true as const };
+}
+/** Deletes the account and everything kept with it (asks for the password). */
+export async function deleteAccount(kv: KVNamespace, req: Request, pw: unknown) {
+  const r = await recOf(kv, req);
+  if (!r) return { error: 'signed_out' as const };
+  if (typeof pw !== 'string' || !sameHex(await hashPw(pw, unhex(r[1].salt)), r[1].hash)) return { error: 'wrong' as const };
+  await kv.delete(r[0]);
+  await logout(kv, req);
+  return { ok: true as const };
+}
+
 /** A point for a report (only for a signed-in driver; nothing about where is kept). */
 export async function addPoints(kv: KVNamespace, req: Request, n: number) {
   const r = await recOf(kv, req);
