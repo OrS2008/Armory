@@ -536,6 +536,11 @@ export function pickLang(req: Request, url: URL): Lang {
   if (q === 'he' || q === 'en') return q;
   const c = /(?:^|;\s*)hn_lang=(he|en)/.exec(req.headers.get('cookie') ?? '')?.[1];
   if (c === 'he' || c === 'en') return c;
-  // Hebrew unless the driver chose English in the settings (a phone set to English is not that choice)
+  // otherwise the phone's language: English if the phone prefers English (before Hebrew), else Hebrew
+  for (const tag of (req.headers.get('accept-language') ?? '').toLowerCase().split(',')) {
+    const l = tag.trim().slice(0, 2);
+    if (l === 'he' || l === 'iw') return 'he';
+    if (l === 'en') return 'en';
+  }
   return 'he';
 }

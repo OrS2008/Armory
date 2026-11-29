@@ -623,7 +623,10 @@ function remember(p){const rec=store.get('hn_recent',[]).filter(x=>!(x.name===p.
 // ---------- street names in the driver's language
 // Routers give local names (Armenian in Yerevan). Prefer the map's own name in our language;
 // otherwise write it in Latin letters, so directions never show a script the driver can't read.
-const FOREIGN_RUN=/[Ͱ-ϿЀ-ӿ԰-֏؀-ۿႠ-ჿ฀-๿぀-ヿ一-鿿가-힯][Ͱ-ϿЀ-ӿ԰-֏؀-ۿႠ-ჿ฀-๿぀-ヿ一-鿿가-힯\s.'’\-\d]*/g;
+const FOREIGN_RUN=LANG==='en'
+  // in English, Hebrew is a foreign script too: use the map's English name for it where there is one
+  ?/[Ͱ-ϿЀ-ӿ԰-׿؀-ۿႠ-ჿ฀-๿぀-ヿ一-鿿가-힯][Ͱ-ϿЀ-ӿ԰-׿؀-ۿႠ-ჿ฀-๿぀-ヿ一-鿿가-힯\s.'’"״׳\-\d]*/g
+  :/[Ͱ-ϿЀ-ӿ԰-֏؀-ۿႠ-ჿ฀-๿぀-ヿ一-鿿가-힯][Ͱ-ϿЀ-ӿ԰-֏؀-ۿႠ-ჿ฀-๿぀-ヿ一-鿿가-힯\s.'’\-\d]*/g;
 const TR={};
 'ա a բ b գ g դ d ե e զ z է e ը y թ t ժ zh ի i լ l խ kh ծ ts կ k հ h ձ dz ղ gh ճ ch մ m յ y ն n շ sh ո o չ ch պ p ջ j ռ r ս s վ v տ t ր r ց ts ւ v փ p ք k օ o ֆ f և ev'
  .concat(' а a б b в v г g д d е e ё yo ж zh з z и i й y к k л l м m н n о o п p р r с s т t у u ф f х kh ц ts ч ch ш sh щ shch ъ  ы y ь  э e ю yu я ya і i ї yi є ye ґ g')
@@ -636,10 +639,15 @@ function translit(s){let t=s.toLowerCase().replace(/ու/g,'u');let out='';for(c
 function mapName(local){if(!map.isStyleLoaded())return null;try{
   const fs=map.querySourceFeatures('openmaptiles',{sourceLayer:'transportation_name',filter:['==',['get','name'],local]});
   for(const f of fs){const p=f.properties;const n=LANG==='he'?(p['name:he']||p['name:en']||p.name_en):(p['name:en']||p.name_en);if(n&&!FOREIGN_RUN.test(n)){FOREIGN_RUN.lastIndex=0;return n;}FOREIGN_RUN.lastIndex=0;}}catch(e){}return null;}
-function readable(txt){if(!txt)return txt;return txt.replace(FOREIGN_RUN,(run,at,all)=>{const r=run.trim();if(!r)return run;const tail=run.slice(run.trimEnd().length);const n=mapName(r)||translit(r)||r;
+// (a name is looked up without the full stop or comma after it)
+function readable(txt){if(!txt)return txt;return txt.replace(FOREIGN_RUN,(run,at,all)=>{const r=run.replace(/[\s.,'’"\-]+$/,'');if(!r)return run;const tail=run.slice(r.length);const n=mapName(r)||translit(r)||r;
   const glued=at>0&&/[\u05D0-\u05EA]/.test(all[at-1])&&/^[A-Za-z]/.test(n)&&(at<2||/[\s(]/.test(all[at-2]));return (glued?'-':'')+n+tail;});}
 // Rewrites a route's names and directions in place (also what the voice will say).
-function localizeRoute(r){if(!r||!r.steps)return r;for(const s of r.steps){s.text=readable(s.text);if(s.name)s.name=readable(s.name);}return r;}
+function localizeRoute(r){if(!r||!r.steps)return r;for(const s of r.steps){if(s.orig==null){s.orig=s.text;s.oname=s.name||'';}s.text=readable(s.orig);if(s.oname)s.name=readable(s.oname);}return r;}
+// The map's own names (English, in an English app) come from the tiles, which load after the route arrives:
+// look the names up again once the map along the route has loaded, and now and then while driving.
+const NEEDS_NAMES=new RegExp(FOREIGN_RUN.source);
+function relocalize(){if(!routes||!routes.some(r=>r.steps.some(s=>NEEDS_NAMES.test(s.orig||''))))return;routes.forEach(localizeRoute);if(mode==='preview'&&route)pickRoute(routeIdx);}
 
 // ---------- route preview
 let destMarker=null;
@@ -669,7 +677,7 @@ async function planRoute(){$('#psum').textContent=L.calc;$('#go').disabled=true;
   try{const d=await api(routeUrl(fix.pos,null));
     routes=(d.routes||[d.route]).map(localizeRoute);routeShortest=d.shortest??0;routeBest=d.best??0;pickRoute(routeBest);
     $('#go').disabled=false;
-    const b=new ml.LngLatBounds();routes.forEach(r=>r.geometry.forEach(c=>b.extend(c)));map.fitBounds(b,{padding:{top:80,bottom:80,left:LANG==='he'?60:600,right:LANG==='he'?600:60},duration:900,maxZoom:16});}
+    const b=new ml.LngLatBounds();routes.forEach(r=>r.geometry.forEach(c=>b.extend(c)));map.fitBounds(b,{padding:{top:80,bottom:80,left:LANG==='he'?60:600,right:LANG==='he'?600:60},duration:900,maxZoom:16});map.once('idle',relocalize);}
   catch(e){$('#psum').textContent=L.route_failed;}}
 let routeBest=0,routeShortest=0;
 const rTime=(r)=>r.traffic?r.traffic.seconds:r.duration;
@@ -707,7 +715,7 @@ map.on('click','alts-line',(e)=>{const f=e.features&&e.features[0];if(f&&mode===
 $('#reverse').onclick=()=>{if(!dest||!fix)return;const here=fix.manual?{name:fix.name||L.pin_name,lon:fix.pos[0],lat:fix.pos[1]}:{name:L.my_location,lon:fix.pos[0],lat:fix.pos[1]};
   const there=dest;pendingDest=here;setManual(there);};
 function cancelRoute(){endShare();when=null;ttSegs=[];limSegs=[];limUntil=0;roadLim=null;show('#openpark',false);stopSim();setStop(null);clearFuel();route=null;routes=null;trk=null;camW=null;camHits=[];routeData=null;remainData=null;drawRoute();drawAlts();clearIncidents();show('#bcam',false);if(destMarker){destMarker.remove();destMarker=null;}releaseWake();
-  speechSynthesis&&speechSynthesis.cancel&&speechSynthesis.cancel();limitNow=null;showLim();show('#alertchip',false);setMode('browse');follow=true;if(fix){map.easeTo({center:fix.pos,zoom:16,pitch:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0},duration:800});setCar(fix.pos,0,false);}}
+  hush();limitNow=null;showLim();show('#alertchip',false);setMode('browse');follow=true;if(fix){map.easeTo({center:fix.pos,zoom:16,pitch:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0},duration:800});setCar(fix.pos,0,false);}}
 $('#cancel').onclick=cancelRoute;
 $('#sethome').onclick=()=>{if(dest){store.set('hn_home',{...dest,name:dest.name});chips();toast(L.saved+' · '+L.home);}};
 // favourites: any place, one tap to save or remove
@@ -725,10 +733,12 @@ function pickVoice(){const vs=(window.speechSynthesis&&speechSynthesis.getVoices
   voice=vs.find(v=>want.some(w=>v.lang.toLowerCase().replace('_','-').startsWith(w)))||null;}
 if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}
 const less=()=>opts.chatty==='less';
-function say(text){if(text&&!muted&&APK&&window.HNAndroid){try{HNAndroid.say(text,LANG);}catch(e){}return;}
+// Stop talking. The Android app has no Web Speech (its own voice is behind HNAndroid), so never assume either.
+function hush(){try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}try{if(window.HNAndroid&&HNAndroid.stop)HNAndroid.stop();}catch(e){}}
+function say(text){if(text&&!muted&&window.HNAndroid){try{HNAndroid.say(text,LANG);}catch(e){}return;}
   if(!text||muted||!window.speechSynthesis)return;try{const u=new SpeechSynthesisUtterance(text);u.lang=LANG==='he'?'he-IL':'en-US';if(voice)u.voice=voice;u.rate=1;speechSynthesis.speak(u);}catch(e){}}
-function muteBtn(){if(muted&&window.speechSynthesis)speechSynthesis.cancel();$('#mute').textContent=muted?'🔇':'🔊';$('#mute').setAttribute('aria-label',muted?L.unmute:L.mute);}
-$('#mute').onclick=()=>{muted=!muted;store.set('hn_muted',muted);muteBtn();if(muted)speechSynthesis&&speechSynthesis.cancel();};muteBtn();
+function muteBtn(){if(muted)hush();$('#mute').textContent=muted?'🔇':'🔊';$('#mute').setAttribute('aria-label',muted?L.unmute:L.mute);}
+$('#mute').onclick=()=>{muted=!muted;store.set('hn_muted',muted);muteBtn();if(muted)hush();};muteBtn();
 
 // ---------- guidance
 async function wakeOn(){try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen');}catch(e){}}
@@ -767,12 +777,13 @@ function guide(f){const p=trk.update(f);lastProg=p;setCar(p.snapped,p.bearing,tr
   // accidents and closures on the road ahead
   for(const it of incs){if(it.along==null||incSaid.has(it))continue;const d=it.along-p.along;if(d>0&&d<1500){incSaid.add(it);say(F(L.inc_ahead,incName(it.kind),NAVCORE.spokenDistance(d,LANG)));}}
   reportAlerts(p);
+  if(Date.now()-lastNames>20000){lastNames=Date.now();relocalize();}
   if(TRAFFIC_TIMES&&!sim&&!checking&&Date.now()-lastCheck>240000)checkFaster(f,p);
   autoFollow();
   if(follow)map.easeTo({center:p.snapped,bearing:opts.view==='north'?0:p.bearing,pitch:opts.view==='3d'?70:0,zoom:zoomFor(f.speed),duration:950,easing:(t)=>t,padding:padding()});
   if(p.arrived)return arrive();
   if(p.reroute)reroute(f);}
-let segHint=0;function routeIndex(p){const g=route.geometry,cum=trk.cum;let i=Math.min(segHint,g.length-2);while(i>0&&cum[i]>p.along)i--;while(i<g.length-2&&cum[i+1]<=p.along)i++;segHint=i;return i;}
+let lastNames=0,segHint=0;function routeIndex(p){const g=route.geometry,cum=trk.cum;let i=Math.min(segHint,g.length-2);while(i>0&&cum[i]>p.along)i--;while(i<g.length-2&&cum[i+1]<=p.along)i++;segHint=i;return i;}
 // Car low on the screen, the road ahead filling the view (like the car's own display).
 function padding(){const h=window.innerHeight;return opts.view==='north'?{top:h*0.2,bottom:h*0.1,left:0,right:0}:{top:h*0.5,bottom:h*0.04,left:0,right:0};}
 async function reroute(f,force){const now=Date.now();if(rerouting||(!force&&now-lastReroute<8000)||!dest)return;rerouting=true;lastReroute=now;$('#bt').textContent=L.rerouting;
@@ -834,7 +845,8 @@ map.on('click','cams-dot',(e)=>{const f=e.features&&e.features[0];if(!f)return;c
 // ---------- sheets
 function openSheet(id){$('#veil').hidden=false;$(id).hidden=false;}
 function closeSheets(){$('#veil').hidden=true;document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);}
-$('#veil').onclick=closeSheets;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
+$('#veil').onclick=closeSheets;
+window.__hnBack=()=>{if(!$('#veil').hidden){closeSheets();return true;}return false;};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
 $('#openset').onclick=()=>{optBtns();themeBtns();openSheet('#setsheet');};
 function optBtns(){poiLegend();for(const k of ['pois','tolls','areas','highways','unpaved','limits','chime'])$('#o-'+k).setAttribute('aria-checked',String(!!opts[k]));
   const v=muted?'off':opts.chatty;document.querySelectorAll('[data-voice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.voice===v)));

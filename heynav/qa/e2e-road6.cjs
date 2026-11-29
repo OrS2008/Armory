@@ -6,12 +6,12 @@ const checks = [];
 const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond ? '  ✅ ' : '  ❌ ') + name + (extra ? ' — ' + extra : '')); };
 (async () => {
   const br = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const c = await br.newContext({ ...devices['Pixel 7'], locale: 'en-US', geolocation: { latitude: 31.610, longitude: 34.764, accuracy: 8 }, permissions: ['geolocation'] });
+  const c = await br.newContext({ ...devices['Pixel 7'], locale: 'he-IL', geolocation: { latitude: 31.610, longitude: 34.764, accuracy: 8 }, permissions: ['geolocation'] });
   await c.addInitScript(() => { try { localStorage.setItem('hn_muted', 'true'); localStorage.setItem('hn_theme', '"light"'); } catch (e) {} });
   const p = await c.newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(B + '/');
-  ok('Hebrew by default, even on a phone set to English', (await p.getAttribute('html', 'lang')) === 'he');
+  ok('Hebrew on a phone set to Hebrew', (await p.getAttribute('html', 'lang')) === 'he');
   await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 20000 });
   await p.evaluate(() => window.__hn.choose({ name: 'חדרה', detail: '', lon: 34.919, lat: 32.437 }));
   await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 40000 });

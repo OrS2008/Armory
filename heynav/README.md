@@ -65,15 +65,14 @@
 
 `src/core.ts` הוא מנוע ההנחיות (גאומטריה, התקדמות, הכרזות, יציאה מהמסלול). אותו קוד נשלח לדפדפן כמו שהוא, כך שהבדיקות בודקות בדיוק את מה שמנחה את הנהג.
 
-## אפליקציית אנדרואיד (APK) עם כל ישראל
-`scripts/apk/build.cjs` בונה APK אחד שעובד גם בלי אינטרנט: האפליקציה עצמה (אותו עמוד), אריחי מפה של ישראל (MBTiles מ-Planetiler), גרף כבישים וחיפוש כתובות למצב לא מקוון, גופנים וסמלים של המפה. בלי אינטרנט: מפה, חיפוש, מסלול והנחיות קוליות (מנוע הדיבור של הטלפון). עם אינטרנט: גם תנועה, דיווחים, מהירות מותרת, לוגואים ושיתוף נסיעה (דרך האתר).
+## אפליקציית אנדרואיד (APK)
+אפליקציה קלה (כ-40KB) שפותחת את האתר החי בתוך WebView: תמיד מעודכנת, בלי מפות כבדות בתוך הטלפון. מה שהיא מוסיפה: הקול של הטלפון להנחיות (ב-WebView אין Web Speech), מסך שנשאר דולק, הרשאת מיקום, כפתור "חזור" שסוגר קודם חלון פתוח, ומסך "אין חיבור" עם "נסה שוב".
 ```bash
-# נתונים (פעם אחת; ראו scripts/offline/README.md): israel.osm.pbf, out/graph.bin, out/search.json
-java -Xmx6g -jar planetiler.jar --osm-path=israel.osm.pbf --output=israel.mbtiles --download --maxzoom=14
-ANDROID_HOME=/path/to/android-sdk OFFLINE=/home/user/offline node scripts/apk/build.cjs   # -> $OFFLINE/apk/HeyNav-Israel.apk
+ANDROID_HOME=/path/to/android-sdk node scripts/apk/build.cjs   # -> /home/user/offline/apk/HeyNav.apk
 ```
-קוד האנדרואיד ב-`android/` (Activity אחת עם WebView, בלי Gradle). הבדיקה `qa/e2e-apk.cjs` מריצה את תוכן האפליקציה בדפדפן בלי אינטרנט בכלל.
-חתימת הבדיקה נוצרת ב-`$OFFLINE/heynav-test.keystore`; בנייה בסביבה אחרת יוצרת חתימה חדשה, ואז צריך להסיר את הגרסה הקודמת מהטלפון לפני ההתקנה.
+קוד האנדרואיד ב-`android/` (Activity אחת, בלי Gradle). `qa/e2e-android.cjs` בודק את האתר כמו שהאפליקציה רואה אותו (בלי Web Speech, בלי Web Share, טלפון באנגלית ובעברית), כולל ש"סיום" באמת מסיים נסיעה.
+חתימת הבדיקה נוצרת ב-`/home/user/offline/heynav-test.keystore`; בנייה בסביבה אחרת יוצרת חתימה חדשה, ואז צריך להסיר את הגרסה הקודמת מהטלפון לפני ההתקנה.
+המצב הלא מקוון (גרף, חיפוש ואריחי ישראל בתוך האפליקציה) נשאר בקוד (`src/offline/`, `scripts/offline/`) אבל לא נבנה לתוך האפליקציה.
 
 ## פיתוח
 ```bash
