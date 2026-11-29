@@ -274,6 +274,11 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
 .list .sub .go{margin-inline-start:auto}
 .list .d{font-weight:600;font-size:var(--t-sm);color:var(--brand-ink);white-space:nowrap;direction:ltr;font-variant-numeric:tabular-nums}
 .list .msg{padding:var(--s3) 4px;color:var(--muted);box-shadow:none;background:none}
+.list>.frow{cursor:default;grid-template-columns:1fr auto auto;gap:var(--s1);padding:var(--s1) var(--s2)}
+.frow .fmain{all:unset;cursor:pointer;display:grid;grid-template-columns:auto 1fr;gap:2px var(--s3);align-items:center;padding:var(--s2) 4px;border-radius:var(--r-sm);min-width:0}
+.frow .fmain:focus-visible{outline:3px solid var(--brand)}
+.frow .fa{width:44px;height:44px;border:0;border-radius:var(--r-sm);background:var(--card2);color:var(--fg2);font-size:18px;cursor:pointer}
+.frow .frename{min-height:44px;border:1px solid var(--brand);border-radius:var(--r-sm);padding:0 var(--s2);font:500 var(--t-md) var(--font);background:var(--card);color:var(--fg);min-width:0;width:100%}
 .list .go{min-height:40px;padding:0 var(--s3);font-size:var(--t-sm)}
 .stopbar{display:flex;gap:var(--s2);align-items:center;justify-content:space-between;padding:var(--s2) var(--s2) var(--s2) var(--s3);border-radius:var(--r);background:color-mix(in srgb,var(--ok) 8%,var(--card));color:var(--ok);font-weight:500}
 .stopbar .btn{min-height:40px;font-size:var(--t-sm);padding:0 var(--s3)}
@@ -788,15 +793,31 @@ function chips(){const c=$('#chips');c.textContent='';const add=(txt,cls,fn)=>{c
 $('#phome').onclick=()=>{const h=store.get('hn_home',null);if(h)choose(h);else toast(L.set_home_first);};
 $('#pwork').onclick=()=>{const w=store.get('hn_work',null);if(w)choose(w);else toast(L.set_work_first);};
 $('#pfavs').onclick=()=>openFavs();
+// the saved-places sheet: home, work, favourites (rename / remove each), then recent places
+const FAV_MAX=50;
+function savePlaces(){chips();pushData();}
 function openFavs(){const box=$('#favlist');box.textContent='';const favs=store.get('hn_favs',[]),rec=store.get('hn_recent',[]);
-  const row=(p,ic,rm)=>{const r=document.createElement('button');r.type='button';const i=document.createElement('span');i.className='ic';i.textContent=ic;
-    const t=document.createElement('span');t.className='tx';t.textContent=p.name;const d=document.createElement('span');d.className='d';
-    if(rm){d.textContent='✕';d.onclick=(e)=>{e.stopPropagation();store.set('hn_favs',store.get('hn_favs',[]).filter(x=>favKey(x)!==favKey(p)));openFavs();chips();pushData();};}
-    r.append(i,t,d);if(p.detail){const sub=document.createElement('span');sub.className='sub';sub.textContent=p.detail;r.appendChild(sub);}
-    r.onclick=()=>{closeSheets();choose(p);};box.appendChild(r);};
-  favs.forEach(p=>row(p,'★',true));
-  rec.filter(p=>!favs.some(f=>favKey(f)===favKey(p))).slice(0,6).forEach(p=>row(p,'↺',false));
-  if(!box.children.length){const m=document.createElement('div');m.className='msg';m.textContent=L.fav_none;box.appendChild(m);}
+  const act=(label,txt,fn)=>{const b=document.createElement('button');b.type='button';b.className='fa';b.setAttribute('aria-label',label);b.textContent=txt;b.onclick=(e)=>{e.stopPropagation();fn();};return b;};
+  const row=(p,ic,acts)=>{const w=document.createElement('div');w.className='frow';
+    const m=document.createElement('button');m.type='button';m.className='fmain';const i=document.createElement('span');i.className='ic';i.textContent=ic;
+    const t=document.createElement('span');t.className='tx';t.textContent=p.name;m.append(i,t);
+    if(p.detail){const sub=document.createElement('span');sub.className='sub';sub.textContent=p.detail;m.appendChild(sub);}
+    m.onclick=()=>{closeSheets();choose(p);};w.appendChild(m);(acts||[]).forEach(a=>w.appendChild(a));box.appendChild(w);return w;};
+  // rename in place: the name becomes a text box; Enter or leaving it saves, Escape cancels
+  const rename=(w,p,save)=>{const t=w.querySelector('.tx'),inp=document.createElement('input');inp.className='frename';inp.value=p.name;inp.maxLength=60;inp.setAttribute('aria-label',L.fav_rename);
+    t.replaceWith(inp);inp.focus();inp.select();let done=false;
+    const fin=(keep)=>{if(done)return;done=true;const v=inp.value.trim().slice(0,60);if(keep&&v&&v!==p.name){save(v);toast(L.saved);savePlaces();}openFavs();};
+    inp.onkeydown=(e)=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();fin(true);}else if(e.key==='Escape'){e.preventDefault();fin(false);}};inp.onblur=()=>fin(true);inp.onclick=(e)=>e.stopPropagation();};
+  for(const [key,ic,label] of [['hn_home','🏠',L.home],['hn_work','💼',L.work]]){const p=store.get(key,null);
+    if(!p){const m=document.createElement('div');m.className='msg';m.textContent=key==='hn_home'?L.set_home_first:L.set_work_first;box.appendChild(m);continue;}
+    const w=row({...p,detail:label+(p.detail?' · '+p.detail:'')},ic,[]);
+    w.append(act(L.fav_rename+' '+label,'✎',()=>rename(w,p,(v)=>store.set(key,{...p,name:v}))),act(L.remove+' '+label,'✕',()=>{store.set(key,null);toast(F(L.place_cleared,label));savePlaces();openFavs();}));}
+  favs.forEach(p=>{const w=row(p,'★',[]);
+    w.append(act(L.fav_rename+' '+p.name,'✎',()=>rename(w,p,(v)=>store.set('hn_favs',store.get('hn_favs',[]).map(x=>favKey(x)===favKey(p)?{...x,name:v}:x)))),
+      act(L.remove+' '+p.name,'✕',()=>{store.set('hn_favs',store.get('hn_favs',[]).filter(x=>favKey(x)!==favKey(p)));toast(L.fav_removed);savePlaces();openFavs();}));});
+  if(!favs.length){const m=document.createElement('div');m.className='msg';m.textContent=L.fav_none;box.appendChild(m);}
+  rec.filter(p=>!favs.some(f=>favKey(f)===favKey(p))).slice(0,6).forEach(p=>row(p,'↺',[]));
+  const n=document.createElement('div');n.className='msg small';n.textContent=me?L.fav_synced:L.fav_local;box.appendChild(n);
   openSheet('#favsheet');}
 function remember(p){const rec=store.get('hn_recent',[]).filter(x=>!(x.name===p.name&&Math.abs(x.lat-p.lat)<1e-4));rec.unshift({name:p.name,detail:p.detail||'',lon:p.lon,lat:p.lat});store.set('hn_recent',rec.slice(0,8));}
 
@@ -922,7 +943,9 @@ const favKey=(p)=>p.lon.toFixed(4)+','+p.lat.toFixed(4);
 const isFav=(p)=>store.get('hn_favs',[]).some(x=>favKey(x)===favKey(p));
 function favBtn(){$('#pfav').setAttribute('aria-pressed',String(!!dest&&isFav(dest)));}
 $('#pfav').onclick=()=>{if(!dest)return;let f=store.get('hn_favs',[]);
-  if(isFav(dest)){f=f.filter(x=>favKey(x)!==favKey(dest));toast(L.fav_removed);}else{f.unshift({name:dest.name,detail:dest.detail||'',lon:dest.lon,lat:dest.lat});f=f.slice(0,12);toast(L.fav_added);}
+  if(isFav(dest)){f=f.filter(x=>favKey(x)!==favKey(dest));toast(L.fav_removed);}
+  else{if(f.length>=FAV_MAX){toast(F(L.fav_full,FAV_MAX),true);return;} /* never drop an old favourite to make room */
+    f.unshift({name:dest.name,detail:dest.detail||'',lon:dest.lon,lat:dest.lat});toast(L.fav_added);}
   store.set('hn_favs',f);favBtn();chips();pushData();};
 $('#setwork').onclick=()=>{if(dest){store.set('hn_work',{...dest});chips();toast(L.saved+' · '+L.work);}pushData();};
 
@@ -1088,7 +1111,11 @@ function mergeIn(d){const loc=localData();const key=(p)=>p.lon.toFixed(5)+','+p.
   const out={home:d.home||loc.home,work:d.work||loc.work,favs};
   store.set('hn_home',out.home);store.set('hn_work',out.work);store.set('hn_favs',out.favs);if(typeof chips==='function')chips();return out;}
 function pushData(){if(!me)return;clearTimeout(syncT);syncT=setTimeout(()=>{acctPost('/api/me/data',{data:localData()}).catch(()=>{});},800);}
-async function signedIn(u){me=u;const out=mergeIn(u.data||{});acctUi();if(JSON.stringify(out)!==JSON.stringify(u.data||{}))pushData();}
+async function signedIn(u){me=u;
+  // first time on this device: places saved here join the account. After that the account is the
+  // truth, so a place removed on another device does not come back from this one.
+  if(store.get('hn_sync',null)===u.email&&u.data){const d=u.data;store.set('hn_home',d.home||null);store.set('hn_work',d.work||null);store.set('hn_favs',d.favs||[]);if(typeof chips==='function')chips();acctUi();return;}
+  const out=mergeIn(u.data||{});store.set('hn_sync',u.email);acctUi();if(JSON.stringify(out)!==JSON.stringify(u.data||{}))pushData();}
 fetch('/api/me',{headers:{'x-hn':'1'},credentials:'same-origin'}).then(r=>r.json()).then(d=>{if(d&&d.ok&&d.user)signedIn(d.user);}).catch(()=>{});
 let amode='login',awho='';
 function aMode(m,msg){amode=m;const f=$('#acctform');f.dataset.mode=m;f.querySelectorAll('[data-m]').forEach(el=>el.hidden=!el.dataset.m.split(' ').includes(m));
@@ -1150,7 +1177,7 @@ $('#profform').onsubmit=async(ev)=>{ev.preventDefault();$('#perr').hidden=true;
   try{const d=await acctPost('/api/me/profile',{nick:$('#pn').value.trim(),avatar:pAv});me={...me,...d.user};acctUi();closeSheets();toast(L.profile_saved);}catch(err){aErr(err,'#perr');}};
 $('#pwform').onsubmit=async(ev)=>{ev.preventDefault();$('#pwerr').hidden=true;
   try{await acctPost('/api/me/password',{old:$('#pw0').value,password:$('#pw1').value});$('#pw0').value='';$('#pw1').value='';closeSheets();toast(L.pw_changed);}catch(err){aErr(err,'#pwerr');}};
-$('#psignout').onclick=async()=>{try{await acctPost('/api/auth/logout',{});}catch(e){}me=null;acctUi();closeSheets();};
+$('#psignout').onclick=async()=>{try{await acctPost('/api/auth/logout',{});}catch(e){}me=null;store.set('hn_sync',null);acctUi();closeSheets();};
 $('#delform').onsubmit=async(ev)=>{ev.preventDefault();$('#delerr').hidden=true;
   try{await acctPost('/api/me/delete',{password:$('#pdel').value});$('#pdel').value='';me=null;acctUi();closeSheets();toast(L.deleted);}catch(err){aErr(err,'#delerr');}};
 function closeSheets(){const was=!!openSheetEl();$('#veil').hidden=true;document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);
