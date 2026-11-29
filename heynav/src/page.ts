@@ -246,6 +246,7 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
 .group{background:var(--card);border-radius:var(--r);box-shadow:var(--sh-1);padding:0 var(--s4)}
 .opt{display:flex;gap:var(--s3);align-items:center;justify-content:space-between;padding:var(--s3) 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .group>.opt:last-child,.group>.opt:has(+ .poileg:last-child){border-bottom:0}
+.opt>div:first-child{flex:1 1 160px;min-width:0}.opt:has(>.tog){flex-wrap:nowrap} /* a switch stays beside its text, however long */
 .opt b{display:block;font-weight:500}.opt small{color:var(--muted);font-size:var(--t-sm)}
 .tog{flex:none;width:52px;height:32px;border-radius:16px;border:0;background:var(--line2);position:relative;transition:background .2s}
 .tog::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:inset-inline-start .2s}

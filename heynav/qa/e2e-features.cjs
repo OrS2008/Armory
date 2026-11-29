@@ -31,7 +31,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   // A destination → preview with the tools grid
   await p.evaluate(() => window.__hn.choose({ name: 'קניון איילון', detail: 'רמת גן', lon: 34.8022, lat: 32.1003 }));
   await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 30000 });
-  ok('preview shows the 6 tools', await p.locator('.tools button').count() === 6);
+  ok('preview shows the 7 tools (incl. route preferences)', await p.locator('.tools button').count() === 7);
   await p.screenshot({ path: `${OUT}/feat-preview.png` });
 
   // Favourite
