@@ -56,11 +56,12 @@ const map=new ml.Map({container:'map',style:${JSON.stringify(TILES)}+'/styles/po
 const carEl=document.createElement('div');carEl.className='car';const car=new ml.Marker({element:carEl});
 const pinEl=document.createElement('div');pinEl.className='pin';const pin=new ml.Marker({element:pinEl,anchor:'bottom'});
 let first=true,on=false,last=null,timer;
-const hm=(t)=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
+let tripTz='Asia/Jerusalem';
+const hm=(t)=>{try{return new Intl.DateTimeFormat('en-GB',{timeZone:tripTz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t));}catch(e){const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}};
 function age(){if(!last)return;const s=Math.max(0,Math.round((Date.now()-last)/1000));const u=$('#upd');u.textContent=F(T.updated,s<10?T.now:s<90?F(T.sec,s):F(T.min,Math.round(s/60)));u.className=s>300?'bad':'';if(s>300)u.textContent+=' · '+T.stale;}
 async function load(){try{const r=await fetch('/api/trip?id='+ID,{headers:{'x-hn':'1'}});const d=await r.json();
     if(!d.ok){$('#dest').textContent=T.ended;$('#eta').textContent='';$('#upd').textContent='';clearInterval(timer);return;}
-    const x=d.trip;$('#dest').textContent=x.dest.name||'📍';pin.setLngLat([x.dest.lon,x.dest.lat]);if(!on){pin.addTo(map);}
+    const x=d.trip;{const q=x.dest;tripTz=(q.lon>34.2&&q.lon<35.95&&q.lat>29.4&&q.lat<33.45)?'Asia/Jerusalem':(Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Jerusalem');}$('#dest').textContent=x.dest.name||'📍';pin.setLngLat([x.dest.lon,x.dest.lat]);if(!on){pin.addTo(map);}
     if(x.pos){car.setLngLat(x.pos);if(!on){car.addTo(map);}on=true;}
     if(x.done){$('#eta').textContent=x.rem!=null&&x.rem<400?T.arrived:T.ended;$('#eta').style.fontSize='1.3rem';$('#rem').textContent='';clearInterval(timer);}
     else{$('#eta').textContent=x.eta?hm(x.eta):'--:--';$('#rem').textContent=x.rem!=null?T.left+' '+(x.rem/1000).toFixed(x.rem>=10000?0:1)+' '+T.km:'';}

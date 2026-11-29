@@ -420,7 +420,33 @@ function addRouteLayers(){
   // jams on the route: red (or orange when only slow), drawn over the route, with how long they take
   if(!map.getLayer('jams-line'))map.addLayer({id:'jams-line',type:'line',source:'jams',layout:{'line-join':'round','line-cap':'round'},
     filter:['==',['geometry-type'],'LineString'],paint:{'line-color':['get','color'],'line-width':['interpolate',['linear'],['zoom'],10,5,16,12,19,24]}},before);
-  drawRoute();drawAlts();drawCams();drawJams();}
+  if(!map.getSource('signals'))map.addSource('signals',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  if(!map.hasImage('hn-signal'))map.addImage('hn-signal',sigImage(),{pixelRatio:2});
+  const sigLayout={'icon-image':'hn-signal','icon-size':['interpolate',['linear'],['zoom'],12,.6,16,1.05,19,1.4],'icon-allow-overlap':false,'icon-padding':1,'icon-rotation-alignment':'viewport'};
+  if(!map.getLayer('sig-all'))map.addLayer({id:'sig-all',type:'symbol',source:'signals',minzoom:15.5,filter:['==',['get','r'],0],layout:sigLayout,paint:{'icon-opacity':.85}});
+  if(!map.getLayer('sig-route'))map.addLayer({id:'sig-route',type:'symbol',source:'signals',minzoom:12.5,filter:['==',['get','r'],1],layout:{...sigLayout,'icon-allow-overlap':true}});
+  drawRoute();drawAlts();drawCams();drawJams();drawSignals();}
+// ---------- traffic lights (OpenStreetMap): those on the route from zoom 12.5, all of them close up
+const SIG_T=0.05;let sigTiles={},sigMiss={},sigFor=null,sigCount=null;
+const sigTile=(lon,lat)=>Math.floor(lon/SIG_T)+':'+Math.floor(lat/SIG_T);
+function sigImage(){const c=document.createElement('canvas');c.width=28;c.height=60;const x=c.getContext('2d');if(!x.roundRect)x.roundRect=function(a,b,w,h){this.rect(a,b,w,h);};
+  x.fillStyle='#ffffff';x.beginPath();x.roundRect(1,1,26,58,9);x.fill();x.fillStyle='#2b3338';x.beginPath();x.roundRect(3,3,22,54,8);x.fill();
+  [['#ef4444',13],['#f5b301',30],['#22c55e',47]].forEach(([col,y])=>{x.fillStyle=col;x.beginPath();x.arc(14,y,6.5,0,Math.PI*2);x.fill();});
+  return x.getImageData(0,0,28,60);}
+async function loadSignals(tiles,tries,force){tries=tries||0;const now=Date.now();const need=tiles.filter(t=>!sigTiles[t]&&(force||tries||!(now-(sigMiss[t]||0)<60000))).slice(0,36);if(!need.length){drawSignals();return;}
+  for(let i=0;i<need.length;i+=12){const part=need.slice(i,i+12);try{const d=await api('/api/signals?tiles='+part.join(';'));for(const t of part){if(d.tiles&&d.tiles[t])sigTiles[t]=d.tiles[t];else sigMiss[t]=Date.now();}}catch(e){for(const t of part)sigMiss[t]=Date.now();}}
+  drawSignals();
+  if(tries<3&&need.some(t=>!sigTiles[t]))setTimeout(()=>loadSignals(tiles,tries+1),8000*(tries+1));}
+function routeTiles(g){const set=new Set(),step=Math.max(1,Math.floor(g.length/600));for(let i=0;i<g.length;i+=step)set.add(sigTile(g[i][0],g[i][1]));const e=g[g.length-1];set.add(sigTile(e[0],e[1]));return [...set].slice(0,60);}
+function sigRoute(){if(!route||mode==='browse'||sigFor===route)return;sigFor=route;sigCount=null;loadSignals(routeTiles(route.geometry),0,true);}
+function drawSignals(){const s=map.getSource('signals');if(!s)return;const pts=[];for(const t in sigTiles)pts.push(...sigTiles[t]);
+  const on=new Set();sigCount=null;
+  if(route&&mode!=='browse'){const g=route.geometry,cum=NAVCORE.cumulative(g);let w=180,so=90,e=-180,n=-90;for(const [a,b] of g){if(a<w)w=a;if(a>e)e=a;if(b<so)so=b;if(b>n)n=b;}
+    const al=[];pts.forEach((p,i)=>{if(p[0]<w-.001||p[0]>e+.001||p[1]<so-.001||p[1]>n+.001)return;const pr=NAVCORE.project(g,cum,p);if(pr.offset<22){on.add(i);al.push(pr.along);}});
+    al.sort((a,b)=>a-b);let c=0,last=-1e9;for(const a of al){if(a-last>70)c++;last=a;}sigCount=c;}
+  s.setData({type:'FeatureCollection',features:pts.map((p,i)=>({type:'Feature',properties:{r:on.has(i)?1:0},geometry:{type:'Point',coordinates:p}}))});
+  const ps=$('#psig');if(ps){ps.hidden=!sigCount;ps.textContent=sigCount?'🚦 '+F(L.signals_on_route,sigCount):'';}}
+map.on('moveend',()=>{if(map.getZoom()<15)return;const b=map.getBounds(),t=[];for(let x=Math.floor(b.getWest()/SIG_T);x<=Math.floor(b.getEast()/SIG_T);x++)for(let y=Math.floor(b.getSouth()/SIG_T);y<=Math.floor(b.getNorth()/SIG_T);y++)t.push(x+':'+y);if(t.length<=6)loadSignals(t);});
 function drawAlts(){const s=map.getSource('alts');if(!s)return;const f=(mode==='preview'&&routes)?routes.map((r,i)=>i===routeIdx?null:{type:'Feature',properties:{i},geometry:{type:'LineString',coordinates:r.geometry}}).filter(Boolean):[];
   s.setData({type:'FeatureCollection',features:f});}
 function drawCams(){const s=map.getSource('cams');if(!s)return;s.setData({type:'FeatureCollection',features:cams.map(c=>({type:'Feature',properties:{id:c.id,alert:!!c.alert,limit:c.limit||0},geometry:{type:'Point',coordinates:[c.lon,c.lat]}}))});}
@@ -436,7 +462,7 @@ function routeJams(r){if(!r)return [];const g=r.geometry,cum=NAVCORE.cumulative(
 /** Drivers' jam reports on this route: the next ~600 m from the report are marked (no delay known). */
 function reportJams(){if(!route||!trk)return [];return reps.filter(r=>r.kind==='jam'&&r.along!=null).map(r=>({from:Math.max(0,r.along-100),to:r.along+600,delay:0,color:JAM_RED,src:'rep'}));}
 function sliceLine(g,cum,a,b){const pa=NAVCORE.pointAt(g,cum,a),pb=NAVCORE.pointAt(g,cum,b);const c=[pa.point];for(let i=pa.seg+1;i<=pb.seg;i++)c.push(g[i]);c.push(pb.point);return c;}
-function drawJams(){const s=map.getSource('jams');if(!s)return;if(!route||mode==='browse'){jams=[];s.setData({type:'FeatureCollection',features:[]});return;}
+function drawJams(){sigRoute();const s=map.getSource('jams');if(!s)return;if(!route||mode==='browse'){jams=[];s.setData({type:'FeatureCollection',features:[]});return;}
   const g=route.geometry,cum=trk?trk.cum:NAVCORE.cumulative(g);jams=routeJams(route).concat(reportJams());
   const past=mode==='nav'&&lastProg?lastProg.along:0;
   const feats=[];
@@ -637,7 +663,7 @@ function setCar(pos,bearing,arrow){
 // ---------- state
 let stop=null,stopMarker=null,mode='browse',fix=null,dest=null,route=null,trk=null,follow=true,muted=store.get('hn_muted',false),sim=null,lastReroute=0,rerouting=false,lastProg=null,firstFix=true,wake=null;
 const show=(id,on)=>{$(id).hidden=!on;};
-function setMode(m){mode=m;if(m==='browse'&&newBuild)setTimeout(()=>location.reload(),300);if(typeof poiMode==='function')try{poiMode();}catch(e){}document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
+function setMode(m){mode=m;if(m!=='nav'&&m!=='preview')sigFor=null;if(typeof drawSignals==='function')try{drawSignals();}catch(e){}if(m==='browse'&&newBuild)setTimeout(()=>location.reload(),300);if(typeof poiMode==='function')try{poiMode();}catch(e){}document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
   show('#banner',m==='nav');if(m!=='nav'){show('#voicepop',false);show('#morepop',false);}show('#navbar',m==='nav');show('#mute',m==='nav');show('#openfuel',m==='nav');show('#simb',m==='nav'&&!!sim);if(m!=='nav')show('#recenter',false);if(m==='browse')show('#arrived',false);}
 
 // ---------- GPS
@@ -771,8 +797,18 @@ function relocalize(){if(!routes||!routes.some(r=>r.steps.some(s=>NEEDS_NAMES.te
 // ---------- route preview
 let destMarker=null;
 const fmtTime=(s)=>{const m=Math.max(1,Math.round(s/60));return m<60?m+' '+L.min:Math.floor(m/60)+':'+String(m%60).padStart(2,'0')+' '+L.hr;};
-const fmtClock=(s)=>{const d=new Date(Date.now()+s*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
-const fmtAt=(ms)=>{const d=new Date(ms);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
+/* Clock: arrival times are shown in Israel's time (Asia/Jerusalem) while in the region, else in the
+   phone's own zone; the phone's clock is corrected by the server's when it is more than 20 s off. */
+let SKEW=0;const NOW=()=>Date.now()+SKEW;
+const DEV_TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){return '';}})();
+const inIL=(p)=>!!p&&p[0]>34.2&&p[0]<35.95&&p[1]>29.4&&p[1]<33.45;
+const tz=()=>(typeof fix!=='undefined'&&fix&&!inIL(fix.pos))?(DEV_TZ||'Asia/Jerusalem'):'Asia/Jerusalem';
+const tzParts=(ms)=>{const o={};try{for(const x of new Intl.DateTimeFormat('en-GB',{timeZone:tz(),hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(ms)))o[x.type]=+x.value;}
+  catch(e){const d=new Date(ms);return{year:d.getFullYear(),month:d.getMonth()+1,day:d.getDate(),hour:d.getHours(),minute:d.getMinutes(),second:d.getSeconds()};}return o;};
+/** A wall-clock time in the shown zone → epoch ms (day 0 = today there, 1 = tomorrow). */
+const zoned=(dayAdd,h,mi)=>{const t=tzParts(NOW());const guess=Date.UTC(t.year,t.month-1,t.day+dayAdd,h,mi);const g=tzParts(guess);const off=Date.UTC(g.year,g.month-1,g.day,g.hour,g.minute,g.second)-guess;return guess-off;};
+const fmtAt=(ms)=>{const t=tzParts(ms);return String(t.hour).padStart(2,'0')+':'+String(t.minute).padStart(2,'0');};
+const fmtClock=(s)=>fmtAt(NOW()+s*1000);
 const fmtKm=(m)=>(m/1000).toFixed(m>=10000?0:1)+' '+L.km;
 let opts=Object.assign({notes:true,micLang:'he',tolls:false,areas:true,voice:true,pois:true,highways:false,unpaved:false,xp:[],chatty:'full',limits:true,tol:5,chime:true,view:'3d'},store.get('hn_opts',{}));
 const avoidQ=()=>{const a=[];for(const k of ['tolls','areas','highways','unpaved'])if(opts[k])a.push(k);return (a.length?'&avoid='+a.join(','):'')+(opts.xp&&opts.xp.length?'&xp='+opts.xp.map(x=>ll(x.lon,x.lat)).join(';'):'');};
@@ -826,6 +862,7 @@ function pickRoute(i){routeIdx=i;route=routes[i];routeData=route.geometry;remain
   const px=$('#pextra');px.textContent='';
   const tl=route.traffic?(route.traffic.live?'🚦 '+L.live_traffic:L.typical_traffic):L.no_traffic_data;
   px.append([tl,route.tolls?L.tolls_on_route:'',hits.length?F(L.cams_on_route,hits.length):''].filter(Boolean).join(' · '));
+  {const sg=document.createElement('div');sg.id='psig';sg.hidden=true;px.appendChild(sg);drawSignals();}
   {const jm=(route.jams||[]).reduce((t,j)=>t+(j.delay||0),0);if(jm>=60){const w=document.createElement('div');w.className='warn';w.textContent='🐢 '+F(L.jam_route,Math.round(jm/60));px.appendChild(w);}}
   if(route.road6){const r6=route.road6,box=document.createElement('div');box.className='r6';
     const h=document.createElement('div');h.className='r6h';h.textContent='🛣️ '+L.r6_title+' · '+F(L.r6_sections,r6.sections);box.appendChild(h);
@@ -973,10 +1010,11 @@ async function loadIncidents(){clearIncidents();if(!TRAFFIC_TIMES||!route)return
       incMarkers.push(new ml.Marker({element:el}).setLngLat([it.lon,it.lat]).addTo(map));if(incMarkers.length>=40)break;}}catch(e){}}
 // A new version of HeyNav was deployed: reload to get it (now if just browsing, else when the drive ends).
 let newBuild=false;
-function checkBuild(){api('/api/config').then(d=>{if(d.build&&d.build!==BUILD){newBuild=true;if(mode==='browse')location.reload();}}).catch(()=>{});}
+function checkBuild(){const t0=Date.now();api('/api/config').then(d=>{clockFrom(d,t0);if(d.build&&d.build!==BUILD){newBuild=true;if(mode==='browse')location.reload();}}).catch(()=>{});}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkBuild();});
 setInterval(checkBuild,10*60000);
-async function loadConfig(){try{const d=await api('/api/config');TRAFFIC=!!d.traffic&&d.trafficLayer!==false;REPORTS=d.reports!==false;TRAFFIC_TIMES=!!d.traffic;if(TRAFFIC&&map.isStyleLoaded())addRouteLayers();loadReports(true);}catch(e){}}
+function clockFrom(d,t0){const t1=Date.now();if(d&&typeof d.now==='number'&&t1-t0<5000){const k=d.now-(t0+t1)/2;SKEW=Math.abs(k)>20000?k:0;}}
+async function loadConfig(){try{const t0=Date.now();const d=await api('/api/config');clockFrom(d,t0);TRAFFIC=!!d.traffic&&d.trafficLayer!==false;REPORTS=d.reports!==false;TRAFFIC_TIMES=!!d.traffic;if(TRAFFIC&&map.isStyleLoaded())addRouteLayers();loadReports(true);}catch(e){}}
 let TRAFFIC_TIMES=false;
 async function loadCams(){const c=store.get('hn_cams',null);if(c&&Array.isArray(c.cams)){cams=c.cams;drawCams();}
   if(c&&Date.now()-c.at<6*3600e3)return;
@@ -1249,7 +1287,7 @@ function avoidStep(s,cum){const pt=NAVCORE.pointAt(route.geometry,cum,s.start+Ma
 // ---------- share my drive: a link that shows where the car is and when it will arrive
 let share=null;
 function tripState(){const rt=lastProg?lastProg.remainingTime*routeFactor:(route?rTime(route):0);const pos=lastProg?lastProg.snapped:fix?fix.pos:null;
-  return {dest:{name:dest?dest.name:'',lon:dest?dest.lon:0,lat:dest?dest.lat:0},pos:pos?[+pos[0].toFixed(5),+pos[1].toFixed(5)]:null,eta:Date.now()+Math.round(rt*1000),rem:lastProg?Math.round(lastProg.remaining):route?Math.round(route.distance):null};}
+  return {dest:{name:dest?dest.name:'',lon:dest?dest.lon:0,lat:dest?dest.lat:0},pos:pos?[+pos[0].toFixed(5),+pos[1].toFixed(5)]:null,eta:NOW()+Math.round(rt*1000),rem:lastProg?Math.round(lastProg.remaining):route?Math.round(route.distance):null};}
 function shareBtn(){$('#share').classList.toggle('on',!!share);}
 async function shareDrive(){if(!dest)return;if(share)return openShare();
   try{const d=await apiPost('/api/trip',tripState());share={id:d.id,tok:d.tok,url:d.url,t:Date.now()};shareBtn();
@@ -1310,10 +1348,10 @@ let wmode='dep',wday=0;
 function whenSegs(){document.querySelectorAll('[data-wmode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.wmode===wmode)));document.querySelectorAll('[data-wday]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.wday===wday)));}
 document.querySelectorAll('[data-wmode]').forEach(b=>b.onclick=()=>{wmode=b.dataset.wmode;whenSegs();});
 document.querySelectorAll('[data-wday]').forEach(b=>b.onclick=()=>{wday=+b.dataset.wday;whenSegs();});
-$('#pwhen').onclick=()=>{if(when){wmode=when.mode;const d=new Date(when.t);wday=d.getDate()!==new Date().getDate()?1:0;$('#wtime').value=fmtAt(when.t);}
-  else{const d=new Date(Date.now()+30*60000);d.setMinutes(Math.ceil(d.getMinutes()/5)*5);$('#wtime').value=fmtAt(d.getTime());wday=0;}whenSegs();openSheet('#whensheet');};
-$('#wgo').onclick=()=>{const v=$('#wtime').value;if(!/^\d\d:\d\d/.test(v))return;const d=new Date();d.setDate(d.getDate()+wday);d.setHours(+v.slice(0,2),+v.slice(3,5),0,0);
-  if(d.getTime()<Date.now()-60000){toast(L.when_past,true);return;}when={mode:wmode,t:d.getTime()};closeSheets();planRoute();};
+$('#pwhen').onclick=()=>{if(when){wmode=when.mode;wday=tzParts(when.t).day!==tzParts(NOW()).day?1:0;$('#wtime').value=fmtAt(when.t);}
+  else{const t=NOW()+30*60000;$('#wtime').value=fmtAt(Math.ceil(t/300000)*300000);wday=0;}whenSegs();openSheet('#whensheet');};
+$('#wgo').onclick=()=>{const v=$('#wtime').value;if(!/^\d\d:\d\d/.test(v))return;const t=zoned(wday,+v.slice(0,2),+v.slice(3,5));
+  if(t<NOW()-60000){toast(L.when_past,true);return;}when={mode:wmode,t};closeSheets();planRoute();};
 $('#wnow').onclick=()=>{when=null;closeSheets();planRoute();};
 
 // ---------- notifications from other apps while driving (Android app, with the driver's "notification access")

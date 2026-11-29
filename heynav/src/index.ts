@@ -21,6 +21,7 @@ import { geocodeAddress, hasHouseNumber } from './geocode';
 import { addPoints, mailAllowed, changePassword, cleanData, deleteAccount, login, logout, me, register, resendCode, resetPassword, saveData, saveProfile, sessionCookie, verify } from './accounts';
 import { canMail, sendCode } from './mail';
 import { legalPage } from './legal';
+import { signalsFor, validTile } from './signals';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
 import { KINDS, addReport, listReports, vote, type Kind } from './reports';
@@ -585,10 +586,17 @@ export default {
         if (p === '/api/search') return await search(req, env, url, lang, ctx);
         if (p === '/api/route') return await route(req, env, url, lang);
         // trafficLayer: TomTom's flow tiles come back empty for Israel, so the layer is off.
-        if (p === '/api/config') return json({ ok: true, build: BUILD, traffic: !!env.TOMTOM_KEY, trafficLayer: false, reports: !!env.REPORTS });
+        if (p === '/api/config') return json({ ok: true, now: Date.now(), build: BUILD, traffic: !!env.TOMTOM_KEY, trafficLayer: false, reports: !!env.REPORTS });
         if (p === '/api/reports' || p === '/api/report' || p === '/api/report/vote') return await reports(req, env, url, p);
         if (p === '/api/cameras') return await cameras(ctx, env);
         if (p === '/api/fuel') return await fuel(req, env, url, lang);
+        if (p === '/api/signals') {
+          const tiles = [...new Set((url.searchParams.get('tiles') ?? '').split(';').filter(Boolean))];
+          if (!tiles.length || tiles.length > 12 || !tiles.every(validTile)) return json({ ok: false, error: 'bad_tiles' }, 400);
+          if (await limited(env, req, 'g')) return json({ ok: false, error: 'rate_limited' }, 429);
+          const got = await signalsFor(env.REPORTS, tiles, UA, env.OVERPASS_BASE);
+          return json({ ok: true, tiles: got }, 200, Object.values(got).every(Boolean) ? 'private, max-age=86400' : 'no-store');
+        }
         if (p === '/api/prices' || p === '/api/price') return await prices(req, env, url, p);
         if (p === '/api/place') return await place(req, env, url, lang, ctx);
         if (p === '/api/incidents') return await incidentList(req, env, url);
