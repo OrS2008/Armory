@@ -1,11 +1,11 @@
 // Local QA only: forwards /osrm/* and /photon/* to the real services through curl
 // (the local Workers runtime cannot use this environment's outbound proxy).
 const http = require('http'), { execFile } = require('child_process');
-const T = { '/osrm/': 'https://router.project-osrm.org/route/v1/driving/', '/photon/': 'https://photon.komoot.io/api/', '/kml/': 'https://www.google.com/maps/d/kml?mid=1bspXgBYQ2GWj_6rDdGrJhG81RQConHHm&forcekml=1', '/valhalla/': 'https://valhalla1.openstreetmap.de/route', '/nominatim/': 'https://nominatim.openstreetmap.org/search' };
+const T = { '/photon/reverse': 'https://photon.komoot.io/reverse', '/trace/': 'https://valhalla1.openstreetmap.de/trace_attributes', '/osrm/': 'https://router.project-osrm.org/route/v1/driving/', '/photon/': 'https://photon.komoot.io/api/', '/kml/': 'https://www.google.com/maps/d/kml?mid=1bspXgBYQ2GWj_6rDdGrJhG81RQConHHm&forcekml=1', '/valhalla/': 'https://valhalla1.openstreetmap.de/route', '/nominatim/': 'https://nominatim.openstreetmap.org/search' };
 http.createServer((req, res) => {
   const k = Object.keys(T).find((p) => req.url.startsWith(p));
   if (!k) { res.writeHead(404); return res.end(); }
-  const url = k === '/kml/' || k === '/valhalla/' ? T[k] : T[k] + req.url.slice(k.length);
+  const url = k === '/kml/' || k === '/valhalla/' || k === '/trace/' ? T[k] : T[k] + req.url.slice(k.length);
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {

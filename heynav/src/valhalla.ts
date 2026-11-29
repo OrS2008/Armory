@@ -131,7 +131,12 @@ export function buildValhallaRoute(trip: VTrip, lang: Lang): Route {
   return { geometry, steps, distance: base, duration: trip.summary.time };
 }
 
-export interface AvoidOptions { tolls: boolean; areas: boolean }
+export interface AvoidOptions {
+  tolls: boolean; areas: boolean;
+  highways?: boolean;   // stay off motorways
+  unpaved?: boolean;    // no dirt roads
+  points?: LonLat[];    // stretches of road the driver asked never to use
+}
 
 async function call(base: string, ua: string, from: LonLat, to: LonLat, lang: Lang, o: AvoidOptions, exclude: LonLat[], bearing: number | null, via: LonLat | null) {
   const body = {
@@ -141,8 +146,8 @@ async function call(base: string, ua: string, from: LonLat, to: LonLat, lang: La
       { lon: to[0], lat: to[1] },
     ],
     costing: 'auto',
-    costing_options: { auto: { use_tolls: o.tolls ? 0 : 0.5 } },
-    exclude_locations: exclude.map(([lon, lat]) => ({ lon, lat })),
+    costing_options: { auto: { use_tolls: o.tolls ? 0 : 0.5, ...(o.highways ? { use_highways: 0 } : {}), ...(o.unpaved ? { exclude_unpaved: true } : {}) } },
+    exclude_locations: [...(o.points ?? []), ...exclude].map(([lon, lat]) => ({ lon, lat })),
     alternates: 2,
     language: lang === 'he' ? 'he-IL' : 'en-US',
     directions_options: { units: 'kilometers' },

@@ -54,7 +54,7 @@ export function laneSections(r: TTRoute): LaneSection[] {
  * through our points (so it times *this* road choice) and returns the timing,
  * plus which lanes to be in at junctions along the way.
  */
-export async function timeRoute(key: string, line: LonLat[], base = API): Promise<TrafficTime | null> {
+export async function timeRoute(key: string, line: LonLat[], base = API, departAt?: number): Promise<TrafficTime | null> {
   if (line.length < 2) return null;
   const pts = thin(line, 150);
   const a = pts[0]!, b = pts[pts.length - 1]!;
@@ -66,6 +66,8 @@ export async function timeRoute(key: string, line: LonLat[], base = API): Promis
   u.searchParams.set('routeRepresentation', 'polyline');
   u.searchParams.set('sectionType', 'lanes');
   u.searchParams.set('instructionsType', 'coded'); // lane sections come only with instructions
+  // a later departure: typical traffic for that day and hour
+  if (departAt && departAt > Date.now() + 60e3) u.searchParams.set('departAt', new Date(departAt).toISOString().replace(/\.\d{3}Z$/, 'Z'));
   const r = await fetch(u, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

@@ -4,9 +4,9 @@
  * report fades out on its own; "still there" extends it, two "gone" votes remove it.
  */
 
-export const KINDS = ['police', 'accident', 'closure', 'hazard', 'jam', 'camera'] as const;
+export const KINDS = ['police', 'accident', 'closure', 'hazard', 'jam', 'camera', 'car', 'object', 'weather'] as const;
 export type Kind = (typeof KINDS)[number];
-const LIFE_MIN: Record<Kind, number> = { police: 60, accident: 90, closure: 240, hazard: 120, jam: 45, camera: 60 };
+const LIFE_MIN: Record<Kind, number> = { police: 60, accident: 90, closure: 240, hazard: 120, jam: 45, camera: 60, car: 60, object: 120, weather: 180 };
 
 export interface Report { id: string; kind: Kind; lon: number; lat: number; h: number | null; t: number; exp: number; up: number; down: number }
 

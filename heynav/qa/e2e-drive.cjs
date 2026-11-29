@@ -27,7 +27,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
 
   // Report police here
   await p.click('#openrep');
-  ok('report sheet with big tiles', (await p.$$('#repsheet [data-rep]')).length === 6);
+  ok('report sheet with big tiles', (await p.$$('#repsheet [data-rep]')).length === 9);
   await p.screenshot({ path: `${OUT}/drive-report.png` });
   await p.click('[data-rep="police"]');
   await p.waitForSelector('#toast:not([hidden])');

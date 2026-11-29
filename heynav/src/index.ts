@@ -19,6 +19,10 @@ import { placeInfo, placePhoto } from './place';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
 import { KINDS, addReport, listReports, vote, type Kind } from './reports';
+import { speedLimits } from './limits';
+import { CATS, nearby, type Cat } from './near';
+import { createTrip, readTrip, updateTrip, validId } from './trips';
+import { tripPage } from './share';
 
 export interface Env {
   RL_API?: RateLimit;
@@ -29,6 +33,7 @@ export interface Env {
   TOMTOM_BASE?: string;  // dev/tests only
   CAMERAS_URL?: string;  // dev/tests only
   VALHALLA_BASE?: string; // dev/tests only
+  TRACE_BASE?: string;    // dev/tests only
   OVERPASS_BASE?: string; // dev/tests only
   REPORTS?: KVNamespace; // driver reports
   RL_REPORT?: RateLimit;
@@ -45,7 +50,7 @@ const BASE_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'no-referrer',
-  'permissions-policy': 'geolocation=(self), screen-wake-lock=(self), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()',
+  'permissions-policy': 'geolocation=(self), screen-wake-lock=(self), camera=(), microphone=(self), payment=(), usb=(), interest-cohort=()',
   'cross-origin-opener-policy': 'same-origin',
   'x-robots-tag': 'noindex, nofollow',
 };
@@ -162,10 +167,16 @@ async function route(req: Request, env: Env, url: URL, lang: Lang) {
   const via = viaRaw ? lonLat(viaRaw) : null;
   if (viaRaw && !via) return json({ ok: false, error: 'bad_points' }, 400);
   const avoid = new Set((url.searchParams.get('avoid') ?? '').split(','));
-  const o = { tolls: avoid.has('tolls'), areas: avoid.has('areas') };
+  // stretches of road the driver chose to avoid: "lon,lat;lon,lat" (up to 12)
+  const xp = (url.searchParams.get('xp') ?? '').split(';').filter(Boolean).slice(0, 12).map(lonLat).filter((x): x is [number, number] => !!x);
+  const o = { tolls: avoid.has('tolls'), areas: avoid.has('areas'), highways: avoid.has('highways'), unpaved: avoid.has('unpaved'), points: xp };
+  // leaving later (epoch ms): times use typical traffic for that hour
+  const epoch = (v: string | null) => (v && /^\d{13}$/.test(v) && Number(v) < Date.now() + 8 * 86400e3 ? Number(v) : null);
+  const depart = epoch(url.searchParams.get('depart'));
+  const arriveBy = epoch(url.searchParams.get('arrive'));
   let routes: RouteOut[] | null = null;
   let router = 'osrm';
-  if (o.tolls || o.areas) {
+  if (o.tolls || o.areas || o.highways || o.unpaved || xp.length) {
     routes = await valhallaRoutes(from, to, lang, o, UA, b, env.VALHALLA_BASE, via).catch((e) => { console.error('valhalla', String(e)); return null; });
     if (routes) router = 'valhalla';
   }
@@ -174,7 +185,7 @@ async function route(req: Request, env: Env, url: URL, lang: Lang) {
     if ('error' in osrm) return json({ ok: false, error: osrm.error }, osrm.status);
     routes = osrm.routes.map((r) => ({ ...r, areas: areasOnRoute(r.geometry, via ? [from, via, to] : [from, to]) }));
   }
-  return await finish(env, routes, router, o);
+  return await finish(env, routes, router, o, depart, arriveBy);
 }
 
 async function osrmRoutes(env: Env, from: [number, number], to: [number, number], lang: Lang, b: number | null, via: [number, number] | null = null): Promise<{ routes: RouteOut[] } | { error: string; status: number }> {
@@ -193,20 +204,82 @@ async function osrmRoutes(env: Env, from: [number, number], to: [number, number]
 }
 
 /** Times every candidate with traffic (when available), then ranks fastest / shortest. */
-async function finish(env: Env, routes: RouteOut[], router: string, o: { tolls: boolean; areas: boolean }) {
+async function finish(env: Env, routes: RouteOut[], router: string, o: object, depart: number | null = null, arriveBy: number | null = null) {
   const key = env.TOMTOM_KEY;
+  const later = depart != null || arriveBy != null;
   if (key) {
-    const times = await Promise.all(routes.map((x) => timeRoute(key, x.geometry, env.TOMTOM_BASE).catch(() => null)));
+    const time = (x: RouteOut, at?: number) => timeRoute(key, x.geometry, env.TOMTOM_BASE, at).catch(() => null);
+    let times = await Promise.all(routes.map((x) => time(x, depart ?? undefined)));
+    // "arrive by": leave the trip's own time earlier, then time it again for that departure
+    if (arriveBy != null) times = await Promise.all(routes.map((x, i) => time(x, arriveBy - 1000 * (times[i]?.seconds ?? x.duration))));
     // `live` is true only when the provider reports an actual delay right now; otherwise the
     // time reflects typical traffic for this hour (TomTom has no live feed for Israel).
     times.forEach((t, i) => {
       if (!t) return;
-      routes[i]!.traffic = { seconds: Math.round(t.seconds), delay: Math.round(t.delay), live: t.delay > 0 };
+      routes[i]!.traffic = { seconds: Math.round(t.seconds), delay: Math.round(t.delay), live: !later && t.delay > 0 };
       attachLanes(routes[i]!, t.lanes);
     });
   }
   const { best, shortest } = rank(routes);
-  return json({ ok: true, routes, best, shortest, router, avoid: o, traffic: routes.some((x) => !!x.traffic), route: routes[best] });
+  return json({ ok: true, routes, best, shortest, router, avoid: o, traffic: routes.some((x) => !!x.traffic), route: routes[best], depart, arrive: arriveBy });
+}
+
+/** Posted speed limits along the road ahead (POST {line:[[lon,lat],…]}). */
+async function limits(req: Request, env: Env) {
+  if (await limited(env, req, 'l')) return json({ ok: false, error: 'rate_limited' }, 429);
+  const txt = await req.text();
+  if (txt.length > 400000) return json({ ok: false, error: 'too_big' }, 413);
+  const body = (() => { try { return JSON.parse(txt) as { line?: unknown }; } catch { return null; } })();
+  const raw = Array.isArray(body?.line) ? (body!.line as unknown[]) : [];
+  const line: [number, number][] = [];
+  for (const p of raw.slice(0, 8000)) {
+    if (!Array.isArray(p)) continue;
+    const lon = Number(p[0]), lat = Number(p[1]);
+    if (Math.abs(lon) <= 180 && Math.abs(lat) <= 90) line.push([lon, lat]);
+  }
+  if (line.length < 2) return json({ ok: false, error: 'bad_line' }, 400);
+  try {
+    return json({ ok: true, limits: await speedLimits(line, UA, env.TRACE_BASE), source: 'OpenStreetMap' });
+  } catch (e) {
+    console.error('limits', e instanceof Error ? e.message : String(e));
+    return json({ ok: false, error: 'upstream' }, 502);
+  }
+}
+
+/** Places of one kind around a point (parking near the destination, fuel near me…). */
+async function near(req: Request, env: Env, url: URL, lang: Lang) {
+  const cat = url.searchParams.get('cat') as Cat;
+  const at = lonLat(url.searchParams.get('at'));
+  if (!CATS.includes(cat) || !at) return json({ ok: false, error: 'bad_query' }, 400);
+  if (await limited(env, req, 'n')) return json({ ok: false, error: 'rate_limited' }, 429);
+  const r = await nearby(cat, at, lang, UA, env.TOMTOM_KEY, env.SEARCH_BASE ? env.SEARCH_BASE.replace(/api\/?$/, '') : undefined, env.TOMTOM_BASE);
+  return json({ ok: true, ...r }, 200, 'private, max-age=120');
+}
+
+/** Share my drive: create (POST /api/trip), update (POST /api/trip/update), read (GET /api/trip?id=). */
+async function trip(req: Request, env: Env, url: URL, p: string) {
+  const kv = env.REPORTS;
+  if (!kv) return json({ ok: false, error: 'unavailable' }, 404);
+  if (req.method === 'GET') {
+    const id = url.searchParams.get('id');
+    if (!validId(id)) return json({ ok: false, error: 'bad_id' }, 400);
+    const t = await readTrip(kv, id);
+    return t ? json({ ok: true, trip: t, now: Date.now() }) : json({ ok: false, error: 'not_found' }, 404);
+  }
+  if (req.headers.get('origin') !== url.origin) return json({ ok: false, error: 'forbidden' }, 403);
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || JSON.stringify(body).length > 600) return json({ ok: false, error: 'bad_body' }, 400);
+  if (p === '/api/trip') {
+    if (env.RL_REPORT) {
+      const { success } = await env.RL_REPORT.limit({ key: 'trip:' + (req.headers.get('cf-connecting-ip') ?? 'local') });
+      if (!success) return json({ ok: false, error: 'rate_limited' }, 429);
+    }
+    const t = await createTrip(kv, body);
+    return t ? json({ ok: true, ...t, url: `${url.origin}/t/${t.id}` }) : json({ ok: false, error: 'bad_body' }, 400);
+  }
+  if (!validId(body.id)) return json({ ok: false, error: 'bad_id' }, 400);
+  if (await limited(env, req, 't')) return json({ ok: false, error: 'rate_limited' }, 429);
+  return (await updateTrip(kv, body.id, body)) ? json({ ok: true }) : json({ ok: false, error: 'not_found' }, 404);
 }
 
 /** Fuel stations near the route the driver is on (OpenStreetMap, via Overpass). */
@@ -389,13 +462,14 @@ export default {
     const lang = pickLang(req, url);
     try {
       const p = url.pathname;
-      const isReportWrite = req.method === 'POST' && (p === '/api/report' || p === '/api/report/vote' || p === '/api/price');
+      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update'].includes(p);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !isReportWrite) return json({ ok: false, error: 'method' }, 405);
       if (p === '/') return page(appPage(lang, url.origin));
       if (p === '/icon.svg') return new Response(iconSvg(), { headers: { ...BASE_HEADERS, 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
       if (p === '/manifest.webmanifest') return new Response(JSON.stringify(manifest(lang)), { headers: { ...BASE_HEADERS, 'content-type': 'application/manifest+json' } });
       if (p.startsWith('/vendor/') || p.startsWith('/fonts/')) return asset(p.slice(1)) ?? json({ ok: false, error: 'not_found' }, 404);
       if (p === '/api/place/photo') return await photo(req, env, url);
+      if (p.startsWith('/t/')) return validId(p.slice(3)) ? page(tripPage(lang, p.slice(3))) : json({ ok: false, error: 'not_found' }, 404);
       if (p.startsWith('/api/')) {
         // A custom header makes any cross-site call need a CORS preflight, which is never granted.
         if (req.headers.get('x-hn') !== '1') return json({ ok: false, error: 'forbidden' }, 403);
@@ -410,6 +484,9 @@ export default {
         if (p === '/api/place') return await place(req, env, url, lang, ctx);
         if (p === '/api/incidents') return await incidentList(req, env, url);
         if (p.startsWith('/api/traffic/')) return await traffic(req, env, url, p.slice(13).split('/'));
+        if (p === '/api/limits' && req.method === 'POST') return await limits(req, env);
+        if (p === '/api/near') return await near(req, env, url, lang);
+        if (p === '/api/trip' || p === '/api/trip/update') return await trip(req, env, url, p);
       }
       return json({ ok: false, error: 'not_found' }, 404);
     } catch (e) {

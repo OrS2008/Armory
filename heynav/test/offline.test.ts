@@ -58,8 +58,9 @@ import { buildIndex, search } from '../src/offline/search';
 const SFILE = process.env.HN_SEARCH || '/home/user/offline/out/search.json';
 describe.skipIf(!fs.existsSync(SFILE))('offline search', () => {
   const t0 = Date.now();
-  const ix = buildIndex(JSON.parse(fs.readFileSync(SFILE, 'utf8')));
-  console.log('index built', Date.now() - t0, 'ms', ix.keys.length, 'entries');
+  // the body runs at collection time even when skipped: only read the index when it exists
+  const ix = fs.existsSync(SFILE) ? buildIndex(JSON.parse(fs.readFileSync(SFILE, 'utf8'))) : (null as unknown as ReturnType<typeof buildIndex>);
+  if (ix) console.log('index built', Date.now() - t0, 'ms', ix.keys.length, 'entries');
   const q = (s: string, near: [number, number] | null = [34.78, 32.08], lang: 'he' | 'en' = 'he') => { const t = Date.now(); const r = search(ix, s, lang, near); console.log(JSON.stringify(s), Date.now() - t, 'ms →', r.slice(0, 4).map((h) => h.name + (h.detail ? ' (' + h.detail + ')' : '')).join(' | ')); return r; };
   it('cities, streets with city, places', () => {
     expect(q('ירושלים')[0]!.name).toBe('ירושלים');
