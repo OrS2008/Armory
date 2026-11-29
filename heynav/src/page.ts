@@ -233,10 +233,15 @@ body.nav #speedo{bottom:calc(122px + env(safe-area-inset-bottom))}
   #preview{bottom:calc(8px + env(safe-area-inset-bottom));padding:16px;gap:12px;max-height:calc(100vh - 16px - env(safe-area-inset-top))}
   #pname{font-size:1.5rem}.sum b{font-size:1.25rem}
   .tools{gap:6px}.tools button{min-height:60px;font-size:.72rem}.tools button i{font-size:20px}
-  #banner{top:max(8px,env(safe-area-inset-top));padding:12px 14px;gap:2px 14px}
-  #bi{width:64px;height:64px;border-radius:18px}#bi svg{width:46px;height:46px}
-  #bd{font-size:1.9rem}#bt{font-size:1.08rem}#bthen{font-size:.92rem;padding-top:8px;margin-top:4px}
-  .ln{width:38px;height:44px}.ln svg{width:30px;height:30px}
+  /* the instruction stays small so the road stays visible: one line of distance, at most two of text */
+  #banner{top:max(6px,env(safe-area-inset-top));padding:8px 10px;gap:0 10px;border-radius:18px}
+  #bi{width:48px;height:48px;border-radius:14px}#bi svg{width:34px;height:34px}
+  #bd{font-size:1.45rem}#bt{font-size:.92rem;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #bthen{display:none!important}#bmore{display:none}
+  #bcam,#alertchip{margin-top:6px;padding:4px 8px;gap:8px;font-size:.85rem;border-radius:10px}
+  #bcam .lim{width:30px;height:30px;border-width:3px;font-size:.8rem}#alertchip i{font-size:20px}
+  #blanes{margin-top:4px}.lanes{padding:3px;gap:4px}
+  .ln{width:32px;height:34px}.ln svg{width:24px;height:24px}
   #navbar{bottom:calc(8px + env(safe-area-inset-bottom));padding:10px;gap:8px}
   #eta{display:grid;grid-template-columns:auto auto;gap:0 10px;justify-content:start;align-items:baseline}
   #etaA{grid-column:1/-1;font-size:1.55rem!important}#eta>span{display:none}
@@ -276,6 +281,9 @@ body.nav #speedo{bottom:calc(122px + env(safe-area-inset-bottom))}
   #ask{bottom:auto;top:8px;left:auto;inset-inline-end:8px;transform:none}
   #toast{bottom:16px}
 }
+/* Highway 6 cost in the route preview */
+.r6{margin-top:8px;display:grid;gap:6px;padding:10px 12px;border-radius:14px;background:var(--field)}
+.r6h{font-weight:600;color:var(--fg)}.r6p{display:flex;flex-wrap:wrap;gap:6px}.r6p .pc span{font-size:.75rem}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 
@@ -666,13 +674,19 @@ function pickRoute(i){routeIdx=i;route=routes[i];routeData=route.geometry;remain
   if(routes.length>1)routes.forEach((r,j)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-checked',String(j===i));
     const t=document.createElement('span');t.className='t';t.textContent=j===routeBest&&j===routeShortest?L.fast_short:j===routeBest?L.fastest:j===routeShortest?L.shortest:L.alt_route;
     const m=document.createElement('span');m.className='m';m.textContent=fmtTime(rTime(r));
-    const v=document.createElement('span');v.className='s';const vn=viaName(r);v.textContent=(vn?F(L.via,vn)+' · ':'')+fmtKm(r.distance);
+    const v=document.createElement('span');v.className='s';const vn=viaName(r);v.textContent=(vn?F(L.via,vn)+' · ':'')+fmtKm(r.distance)+(r.road6?' · '+F(L.r6_short,r.road6.price.tag.toFixed(2)):'');
     const jm=document.createElement('span');jm.className='j';jm.textContent=r.traffic&&r.traffic.delay>=60?F(L.jam,fmtTime(r.traffic.delay)):'';
     b.append(t,m,v,jm);b.onclick=()=>pickRoute(j);box.appendChild(b);});
   const hits=NAVCORE.camerasOnRoute(route.geometry,NAVCORE.cumulative(route.geometry),cams);
   const px=$('#pextra');px.textContent='';
   const tl=route.traffic?(route.traffic.live?'🚦 '+L.live_traffic:L.typical_traffic):L.no_traffic_data;
   px.append([tl,route.tolls?L.tolls_on_route:'',hits.length?F(L.cams_on_route,hits.length):''].filter(Boolean).join(' · '));
+  if(route.road6){const r6=route.road6,box=document.createElement('div');box.className='r6';
+    const h=document.createElement('div');h.className='r6h';h.textContent='🛣️ '+L.r6_title+' · '+F(L.r6_sections,r6.sections);box.appendChild(h);
+    const pr=document.createElement('div');pr.className='r6p';
+    for(const [k,lab] of [['tag',L.r6_tag],['video',L.r6_video],['casual',L.r6_casual]]){const c=document.createElement('span');c.className='pc'+(k==='tag'?' best':'');
+      const b=document.createElement('b');b.textContent=shekel(r6.price[k]);const t=document.createElement('span');t.textContent=lab;c.append(b,t);pr.appendChild(c);}
+    box.appendChild(pr);const n=document.createElement('div');n.className='disc';const [y,m,dd]=r6.from.split('-');n.textContent=(r6.north?L.r6_north+' · ':'')+F(L.r6_note,dd+'.'+m+'.'+y);box.appendChild(n);px.appendChild(box);}
   if(route.areas&&route.areas.length){const w=document.createElement('div');w.className='warn';w.textContent=F(L.area_warn,route.areas.map(areaName).join(', '));px.appendChild(w);}}
 const AREA_HE={Jenin:'ג׳נין',Tubas:'טובאס',Nablus:'שכם',Tulkarm:'טולכרם',Qalqilya:'קלקיליה',Salfit:'סלפית',Ramallah:'רמאללה','Al-Bireh':'אל-בירה',Jericho:'יריחו',Bethlehem:'בית לחם','Beit Sahour':'בית סאחור',Hebron:'חברון',Halhul:'חלחול',Dura:'דורא'};
 const areaName=(n)=>LANG==='he'?(AREA_HE[n]||n):n;

@@ -25,6 +25,7 @@ import { createTrip, readTrip, updateTrip, validId } from './trips';
 import { tripPage } from './share';
 import { validHost } from './brands';
 import { findLogo } from './logo';
+import { road6Cost } from './tolls';
 
 export interface Env {
   RL_API?: RateLimit;
@@ -224,6 +225,8 @@ async function finish(env: Env, routes: RouteOut[], router: string, o: object, d
       if (t.limits.length) routes[i]!.limits = t.limits;
     });
   }
+  // what Highway 6 costs on each route that uses it
+  for (const r of routes) { const c = road6Cost(r.geometry); if (c) r.road6 = c; }
   const { best, shortest } = rank(routes);
   return json({ ok: true, routes, best, shortest, router, avoid: o, traffic: routes.some((x) => !!x.traffic), route: routes[best], depart, arrive: arriveBy });
 }

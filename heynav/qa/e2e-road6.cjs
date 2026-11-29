@@ -1,0 +1,31 @@
+// Highway 6: the route preview shows what the drive costs on it; the phone banner stays small.
+const { chromium, devices } = require('playwright');
+const B = process.env.BASE || 'http://127.0.0.1:8795';
+const OUT = process.env.OUT || __dirname;
+const checks = [];
+const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond ? '  ✅ ' : '  ❌ ') + name + (extra ? ' — ' + extra : '')); };
+(async () => {
+  const br = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const c = await br.newContext({ ...devices['Pixel 7'], locale: 'en-US', geolocation: { latitude: 31.610, longitude: 34.764, accuracy: 8 }, permissions: ['geolocation'] });
+  await c.addInitScript(() => { try { localStorage.setItem('hn_muted', 'true'); localStorage.setItem('hn_theme', '"light"'); } catch (e) {} });
+  const p = await c.newPage();
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto(B + '/');
+  ok('Hebrew by default, even on a phone set to English', (await p.getAttribute('html', 'lang')) === 'he');
+  await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 20000 });
+  await p.evaluate(() => window.__hn.choose({ name: 'חדרה', detail: '', lon: 34.919, lat: 32.437 }));
+  await p.waitForFunction(() => !document.querySelector('#go').disabled, null, { timeout: 40000 });
+  await p.waitForTimeout(800);
+  const r6 = await p.textContent('#pextra');
+  ok('preview shows the Highway 6 price', /כביש 6/.test(r6) && /₪\d+\.\d\d/.test(r6), r6.replace(/\s+/g, ' ').slice(0, 160));
+  await p.screenshot({ path: `${OUT}/road6-preview.png` });
+  await p.evaluate(() => window.__hn.sim());
+  await p.waitForTimeout(4000);
+  const h = await p.evaluate(() => document.querySelector('#banner').getBoundingClientRect().height);
+  ok('phone banner is compact', h < 150, Math.round(h) + ' px of ' + (await p.evaluate(() => innerHeight)));
+  await p.screenshot({ path: `${OUT}/road6-drive.png` });
+  ok('no page errors', !errs.length, errs.join(' | '));
+  await br.close();
+  console.log(checks.every(Boolean) ? 'ALL OK' : 'SOME FAILED');
+  process.exit(checks.every(Boolean) ? 0 : 1);
+})();

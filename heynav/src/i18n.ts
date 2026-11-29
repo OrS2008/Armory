@@ -254,6 +254,14 @@ const he = {
   mic: "חיפוש קולי",
   mic_failed: "החיפוש הקולי לא זמין כאן",
   speed_limit: "מהירות מותרת",
+  r6_title: "כביש 6",
+  r6_sections: "{0} מקטעים",
+  r6_tag: "עם התקן",
+  r6_video: "מנוי בלי התקן",
+  r6_casual: "בלי רישום",
+  r6_north: "ועוד הקטע הצפוני מעין תות, שנגבה בנפרד",
+  r6_note: "תעריף לרכב פרטי מ-{0}, כולל מע״מ",
+  r6_short: "כביש 6 מ-₪{0}",
 };
 export type Key = keyof typeof he;
 
@@ -511,6 +519,14 @@ const en: Record<Key, string> = {
   mic: "Voice search",
   mic_failed: "Voice search is not available here",
   speed_limit: "Speed limit",
+  r6_title: "Highway 6",
+  r6_sections: "{0} sections",
+  r6_tag: "with transponder",
+  r6_video: "registered, no transponder",
+  r6_casual: "not registered",
+  r6_north: "plus the northern part from Ein Tut, tolled separately",
+  r6_note: "Private car tariff from {0}, incl. VAT",
+  r6_short: "Hwy 6 from ₪{0}",
 };
 
 export const dict = (lang: Lang) => (lang === 'he' ? he : en);
@@ -520,7 +536,6 @@ export function pickLang(req: Request, url: URL): Lang {
   if (q === 'he' || q === 'en') return q;
   const c = /(?:^|;\s*)hn_lang=(he|en)/.exec(req.headers.get('cookie') ?? '')?.[1];
   if (c === 'he' || c === 'en') return c;
-  const al = (req.headers.get('accept-language') ?? '').toLowerCase();
-  if (al.startsWith('en')) return 'en';
+  // Hebrew unless the driver chose English in the settings (a phone set to English is not that choice)
   return 'he';
 }
