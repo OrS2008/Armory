@@ -289,6 +289,17 @@ const he = {
   jam_bar_left: "עוד {0}",
   jam_route: "במסלול יש פקקים: כ-{0} דק׳ עיכוב",
   app_update: "יש גרסה חדשה של האפליקציה",
+  favorites: "מועדפים",
+  save_dest: "שמור יעד",
+  park_nearby: "חנייה בקרבת מקום",
+  start_nav: "התחל ניווט",
+  eta_time: "זמן משוער",
+  distance: "מרחק",
+  more: "עוד",
+  fav_none: "עוד אין מועדפים. בחר יעד ולחץ \"שמור יעד\".",
+  set_home_first: "כדי לקבוע בית: בחר יעד ולחץ \"קבע כבית\"",
+  set_work_first: "כדי לקבוע עבודה: בחר יעד ולחץ \"קבע כעבודה\"",
+  from_place: "מ: {0}",
 };
 export type Key = keyof typeof he;
 
@@ -581,6 +592,17 @@ const en: Record<Key, string> = {
   jam_bar_left: "{0} to go",
   jam_route: "Traffic on this route: about {0} min delay",
   app_update: "A new version of the app is available",
+  favorites: "Favorites",
+  save_dest: "Save",
+  park_nearby: "Parking nearby",
+  start_nav: "Start navigation",
+  eta_time: "Est. time",
+  distance: "Distance",
+  more: "More",
+  fav_none: "No favourites yet. Pick a destination and tap \"Save\".",
+  set_home_first: "To set home: pick a destination and tap \"Set home\"",
+  set_work_first: "To set work: pick a destination and tap \"Set work\"",
+  from_place: "From: {0}",
 };
 
 export const dict = (lang: Lang) => (lang === 'he' ? he : en);
