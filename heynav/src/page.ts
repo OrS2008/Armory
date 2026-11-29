@@ -440,14 +440,14 @@ async function loadSignals(tiles,tries,force){tries=tries||0;const now=Date.now(
 function routeTiles(g){const set=new Set(),step=Math.max(1,Math.floor(g.length/600));for(let i=0;i<g.length;i+=step)set.add(sigTile(g[i][0],g[i][1]));const e=g[g.length-1];set.add(sigTile(e[0],e[1]));return [...set].slice(0,60);}
 function sigRoute(){if(!route||mode==='browse'||sigFor===route)return;sigFor=route;sigCount=null;loadSignals(routeTiles(route.geometry),0,true);}
 function drawSignals(){const s=map.getSource('signals');if(!s)return;const pts=[];for(const t in sigTiles)pts.push(...sigTiles[t]);
-  const on=new Set();sigCount=null;
+  const on=new Set(),snap={};sigCount=null;
   if(route&&mode!=='browse'){const g=route.geometry,cum=NAVCORE.cumulative(g);let w=180,so=90,e=-180,n=-90;for(const [a,b] of g){if(a<w)w=a;if(a>e)e=a;if(b<so)so=b;if(b>n)n=b;}
     /* OSM puts a light on every approach of a junction (and on the crossing streets): keep those on our own
        line, group them by junction, and show one per junction, the first one we reach (our direction). */
-    const cand=[];pts.forEach((p,i)=>{if(p[0]<w-.001||p[0]>e+.001||p[1]<so-.001||p[1]>n+.001)return;const pr=NAVCORE.project(g,cum,p);if(pr.offset<12)cand.push({i,a:pr.along});});
+    const cand=[];pts.forEach((p,i)=>{if(p[0]<w-.001||p[0]>e+.001||p[1]<so-.001||p[1]>n+.001)return;const pr=NAVCORE.project(g,cum,p);if(pr.offset<12)cand.push({i,a:pr.along,pt:pr.point});});
     cand.sort((x,y)=>x.a-y.a);const done=mode==='nav'&&lastProg?lastProg.along-15:-1e9;let c=0,last=-1e9;
-    for(const x of cand){if(x.a-last>60){c++;if(x.a>done)on.add(x.i);}last=x.a;}sigCount=c;}
-  s.setData({type:'FeatureCollection',features:pts.map((p,i)=>({type:'Feature',properties:{r:on.has(i)?1:0},geometry:{type:'Point',coordinates:p}}))});
+    for(const x of cand){if(x.a-last>60){c++;if(x.a>done){on.add(x.i);snap[x.i]=x.pt;}}last=x.a;}sigCount=c;}
+  s.setData({type:'FeatureCollection',features:pts.map((p,i)=>({type:'Feature',properties:{r:on.has(i)?1:0},geometry:{type:'Point',coordinates:snap[i]||p}}))});
   if(map.getLayer('sig-all'))map.setLayoutProperty('sig-all','visibility',route&&mode!=='browse'?'none':'visible');
   const ps=$('#psig');if(ps){ps.hidden=!sigCount;ps.textContent=sigCount?'🚦 '+F(L.signals_on_route,sigCount):'';}}
 map.on('moveend',()=>{if(map.getZoom()<15)return;const b=map.getBounds(),t=[];for(let x=Math.floor(b.getWest()/SIG_T);x<=Math.floor(b.getEast()/SIG_T);x++)for(let y=Math.floor(b.getSouth()/SIG_T);y<=Math.floor(b.getNorth()/SIG_T);y++)t.push(x+':'+y);if(t.length<=6)loadSignals(t);});
