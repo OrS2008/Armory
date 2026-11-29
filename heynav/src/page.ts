@@ -148,6 +148,7 @@ svg{display:block}
 #bmore{display:none}
 #bcam{grid-column:1/-1;display:flex;gap:var(--s2);align-items:center;margin-top:var(--s2);padding:6px var(--s3);border-radius:var(--r-sm);background:color-mix(in srgb,var(--bad) 8%,var(--card));font-weight:600;font-size:var(--t-sm)}
 #bcam .lim{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:3px solid #e0473c;background:#fff;color:#111;font:700 .85rem var(--font)}
+#navstat{grid-column:1/-1;margin-top:var(--s2);padding:6px var(--s3);border-radius:var(--r-sm);background:color-mix(in srgb,var(--warn,#d97706) 14%,var(--card));font-weight:600;font-size:var(--t-sm)}
 #alertchip{grid-column:1/-1;display:flex;gap:var(--s2);align-items:center;margin-top:var(--s2);padding:6px var(--s3);border-radius:var(--r-sm);background:var(--card2);font-weight:600;font-size:var(--t-sm)}
 #alertchip i{font-style:normal;font-size:22px}
 #blanes{grid-column:1/-1;margin-top:var(--s2)}
@@ -720,7 +721,7 @@ function speedo(f){if(f.manual){$('#speedo').hidden=true;return;}
 // The view always comes back to the car a few seconds after the driver moves the map.
 let lastTouch=0;
 function autoFollow(){if(!follow&&fix&&!fix.manual&&Date.now()-lastTouch>8000){follow=true;show('#recenter',false);}}
-function onFix(f){fix=f;gpsLine(f);
+function onFix(f){fix=f;if(!f.manual){lastFixAt=Date.now();lastFixMoving=(f.speed||0)>3;}gpsLine(f);
   if(firstFix){firstFix=false;store.set('hn_last',f.pos);if(themePref==='auto')setTimeout(applyTheme,0);if(mode==='browse')map.jumpTo({center:f.pos,zoom:16});}
   if(mode==='nav'&&trk)return guide(f);
   const moving=f.heading!=null&&(f.speed||0)>1.5;setCar(f.pos,f.heading||0,moving);browseLimit(f);
@@ -989,7 +990,7 @@ function releaseWake(){try{wake&&wake.release();}catch(e){}wake=null;}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='nav')wakeOn();});
 let camLim=null,camW=null,camHits=[],incs=[],incMarkers=[],incSaid=new Set(),lastCheck=0,checking=false;
 function armRoute(){trk=NAVCORE.tracker(route,LANG);segHint=0;jamSaid=new Set();setTimeout(drawJams,0);limSegs=[];limUntil=0;roadLim=null;ttSegs=projectSegs(route.limits,trk.cum);setTimeout(loadLimits,0);camHits=NAVCORE.camerasOnRoute(route.geometry,trk.cum,cams);camW=NAVCORE.cameraWatch(camHits,LANG);loadIncidents();placeReports();}
-function startNav(simulate){if(!route)return;if(when){when=null;}armRoute();follow=true;lastProg=null;lastCheck=Date.now();drawAlts();setMode('nav');wakeOn();
+function startNav(simulate){if(!route)return;rerouteFails=0;if(when){when=null;}armRoute();follow=true;lastProg=null;lastCheck=Date.now();drawAlts();setMode('nav');wakeOn();
   if(simulate)startSim();show('#simb',!!sim);say(trk.intro());
   if(fix&&!sim)guide(fix);else if(sim)simTick();}
 $('#go').onclick=()=>startNav(false);
@@ -1030,10 +1031,23 @@ function guide(f){const p=trk.update(f);lastProg=p;setCar(p.snapped,p.bearing,tr
 let lastNames=0,segHint=0;function routeIndex(p){const g=route.geometry,cum=trk.cum;let i=Math.min(segHint,g.length-2);while(i>0&&cum[i]>p.along)i--;while(i<g.length-2&&cum[i+1]<=p.along)i++;segHint=i;return i;}
 // Car low on the screen, the road ahead filling the view (like the car's own display).
 function padding(){const h=window.innerHeight;return opts.view==='north'?{top:h*0.2,bottom:h*0.1,left:0,right:0}:{top:h*0.5,bottom:h*0.04,left:0,right:0};}
+// what the driver should know while driving: no GPS for a while, no internet, a new route that failed
+let lastFixAt=Date.now(),lastFixMoving=false,gpsLostSaid=false,rerouteFails=0;
+function navStatus(){const el=$('#navstat');if(!el)return;let t='';
+  if(mode==='nav'&&!sim){if(lastFixMoving&&Date.now()-lastFixAt>15000)t=L.nav_gps_lost; /* a phone standing still may simply stop sending */else if(navigator.onLine===false)t=L.nav_offline;else if(rerouteFails>=2)t=L.nav_reroute_failed;}
+  el.hidden=!t;el.textContent=t;
+  if(t===L.nav_gps_lost&&!gpsLostSaid){gpsLostSaid=true;say(L.nav_gps_lost_say);}if(t!==L.nav_gps_lost)gpsLostSaid=false;}
+setInterval(navStatus,3000);
+window.addEventListener('offline',()=>{navStatus();if(mode==='nav')toast(L.nav_offline,true);});
+window.addEventListener('online',()=>{navStatus();if(mode==='nav'&&route&&lastProg&&lastProg.offset>40)reroute(fix,true);});
+// battery: outside navigation, GPS stops while the app is in the background and starts again on return
+document.addEventListener('visibilitychange',()=>{if(mode==='nav'||sim)return;
+  if(document.visibilityState==='hidden'){if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}}
+  else if(watchId==null)startGps();});
 async function reroute(f,force){const now=Date.now();if(rerouting||(!force&&now-lastReroute<8000)||!dest)return;rerouting=true;lastReroute=now;$('#bt').textContent=L.rerouting;
   try{const d=await api(routeUrl(f.pos,lastProg?(f.heading??lastProg.bearing):null));
-    routes=(d.routes||[d.route]).map(localizeRoute);route=routes[d.best??0];routeData=route.geometry;routeFactor=route.traffic&&route.duration>0?route.traffic.seconds/route.duration:1;armRoute();say(trk.intro());}
-  catch(e){}finally{rerouting=false;}}
+    routes=(d.routes||[d.route]).map(localizeRoute);route=routes[d.best??0];routeData=route.geometry;routeFactor=route.traffic&&route.duration>0?route.traffic.seconds/route.duration:1;armRoute();say(trk.intro());rerouteFails=0;}
+  catch(e){rerouteFails++;if(rerouteFails===2)say(L.nav_reroute_failed);}finally{rerouting=false;navStatus();}}
 /** Every few minutes: is there now a clearly faster way (traffic changed)? Switch, and say how much it saves. */
 async function checkFaster(f,p){checking=true;lastCheck=Date.now();
   try{const d=await api(routeUrl(f.pos,p.bearing));
@@ -1540,7 +1554,7 @@ document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{if(APK){locat
 themeBtns();chips();catsRow();setMode('browse');applyTheme();
 {const m=store.get('hn_manual',null);if(m&&typeof m.lon==='number'){firstFix=false;onFix({pos:[m.lon,m.lat],accuracy:0,speed:null,heading:null,time:Date.now(),manual:true,name:m.name||''});map.jumpTo({center:[m.lon,m.lat],zoom:15});}}
 startGps();loadConfig();loadCams();
-window.__hnmap=map;window.__hn={build:()=>BUILD,checkBuild,readable,choose,openNear,jams:()=>jams.map(j=>({from:Math.round(j.from),to:Math.round(j.to),delay:j.delay,src:j.src})),logos:()=>Object.keys(badges).filter(k=>badges[k]),openPlace,shareDrive,sunUp,limits:()=>({ttSegs,limSegs,limitNow,roadLim,limUntil}),sim:()=>startNav(true),pitch:()=>map.getPitch(),state:()=>({stop,fuel:fuel.length,lanes:route?route.steps.filter(s=>s.lanes).length:0,speed:Math.round(kmh),reports:reps.length,share:!!share,when,opts,mode,follow,dest,steps:route&&route.steps.length,prog:lastProg,sim:!!sim,routes:routes&&routes.length,routeIdx,cams:cams.length,camHits:camHits.length,traffic:TRAFFIC})};
+window.__hnmap=map;window.__hn={geom:()=>route&&route.geometry,build:()=>BUILD,checkBuild,readable,choose,openNear,jams:()=>jams.map(j=>({from:Math.round(j.from),to:Math.round(j.to),delay:j.delay,src:j.src})),logos:()=>Object.keys(badges).filter(k=>badges[k]),openPlace,shareDrive,sunUp,limits:()=>({ttSegs,limSegs,limitNow,roadLim,limUntil}),sim:()=>startNav(true),pitch:()=>map.getPitch(),state:()=>({stop,fuel:fuel.length,lanes:route?route.steps.filter(s=>s.lanes).length:0,speed:Math.round(kmh),reports:reps.length,share:!!share,when,opts,mode,follow,dest,steps:route&&route.steps.length,prog:lastProg,sim:!!sim,routes:routes&&routes.length,routeIdx,cams:cams.length,camHits:camHits.length,traffic:TRAFFIC})};
 `;
 
 /** This version of the app: a short hash of its page code (the page compares it with /api/config). */
@@ -1599,6 +1613,7 @@ export function appPage(lang: Lang, origin: string) {
   <div id="bthen" hidden><span id="bti"></span><span id="btt"></span></div>
   <div id="bcam" hidden></div>
   <div id="alertchip" hidden></div>
+  <div id="navstat" role="status" aria-live="polite" hidden></div>
   <div id="bjam" hidden><i>🐢</i><div class="jt"><b id="bjamt"></b><span id="bjams"></span></div><div class="jp"><span id="bjamf"></span></div></div>
 </section>
 <section id="navbar" class="hud" hidden>
