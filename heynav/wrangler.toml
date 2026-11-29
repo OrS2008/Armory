@@ -23,5 +23,9 @@ simple = { limit = 6, period = 60 }
 [vars]
 GMAIL_USER = "HeyNav.app@gmail.com"
 
+# The fuel companies' price lists are read once a day (03:17 UTC).
+[triggers]
+crons = ["17 3 * * *"]
+
 [observability]
 enabled = true

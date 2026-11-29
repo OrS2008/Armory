@@ -32,6 +32,7 @@ import { tripPage } from './share';
 import { validHost } from './brands';
 import { findLogo } from './logo';
 import { road6Cost } from './tolls';
+import { companyLists, refreshLists } from './fuelco';
 
 export interface Env {
   RL_API?: RateLimit;
@@ -602,6 +603,7 @@ export default {
           return json({ ok: true, tiles: got }, 200, Object.values(got).every(Boolean) ? 'private, max-age=86400' : 'no-store');
         }
         if (p === '/api/prices' || p === '/api/price') return await prices(req, env, url, p);
+        if (p === '/api/fuelco') return json({ ok: true, lists: await companyLists(env.REPORTS, UA, (x) => ctx.waitUntil(x)) }, 200, 'public, max-age=3600');
         if (p === '/api/place') return await place(req, env, url, lang, ctx);
         if (p === '/api/incidents') return await incidentList(req, env, url);
         if (p.startsWith('/api/traffic/')) return await traffic(req, env, url, p.slice(13).split('/'));
@@ -615,6 +617,10 @@ export default {
       console.error('heynav error', p0(url), e instanceof Error ? e.message : String(e));
       return json({ ok: false, error: 'server' }, 500);
     }
+  },
+  /** Once a day: the fuel companies' published price lists (4 pages, one request each). */
+  async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (env.REPORTS) ctx.waitUntil(refreshLists(env.REPORTS, UA).then((l) => console.log('fuelco', l.map((x) => `${x.id}:${x.updated}`).join(' '))));
   },
 };
 

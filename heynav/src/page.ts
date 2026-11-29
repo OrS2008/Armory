@@ -288,6 +288,12 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
 .pc{display:inline-flex;gap:6px;align-items:baseline;padding:4px 10px;border-radius:var(--r-pill);background:var(--card2);font-size:var(--t-xs);color:var(--muted)}
 .pc b{font-weight:700;font-size:var(--t-sm);color:var(--fg);direction:ltr;font-variant-numeric:tabular-nums}.pc.best{background:color-mix(in srgb,var(--ok) 12%,var(--card))}.pc.best b{color:var(--ok)}
 .pc.max{background:transparent;border:1px dashed var(--line2)}.pc i{font-style:normal;font-size:.7rem;opacity:.8}
+.pc.list{background:transparent;border:1px solid var(--line2)}
+.colists{margin:var(--s2) 0;padding:var(--s2) var(--s3);border-radius:var(--r);background:var(--card);box-shadow:var(--sh-1)}
+.colists summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+.cotab{display:grid;grid-template-columns:minmax(84px,1.3fr) repeat(4,minmax(0,1fr));gap:6px var(--s3);font-size:var(--t-sm);margin-top:var(--s2);align-items:baseline}
+.cotab .h{color:var(--muted);font-size:var(--t-xs)}.cotab b{direction:ltr;font-variant-numeric:tabular-nums;font-weight:600;text-align:start}.cotab .cap{grid-column:1/-1;color:var(--muted);font-size:var(--t-xs)}
+.cotab a{color:var(--brand-ink);font-size:var(--t-xs)}
 .prices .upd{all:unset;cursor:pointer;padding:4px 10px;border-radius:var(--r-pill);color:var(--brand-ink);font-size:var(--t-xs);background:var(--brand-soft)}
 .official{padding:var(--s3) var(--s4);border-radius:var(--r);background:var(--card);font-size:var(--t-sm);color:var(--muted);line-height:1.5}.official b{color:var(--fg)}
 .fsort{display:flex;gap:2px;flex-wrap:wrap}
@@ -1317,15 +1323,32 @@ const ageTxt=(t)=>{const h=(Date.now()-t)/36e5;return h<1?L.rep_now:h<24?F(L.fp_
 const shekel=(v)=>'₪'+v.toFixed(2);
 async function loadPrices(list){if(!list.length)return;
   try{const d=await api('/api/prices?pts='+list.map(x=>x.lon.toFixed(5)+','+x.lat.toFixed(5)).join(';'));OFFICIAL=d.official||null;list.forEach((x,i)=>x.prices=d.prices[i]||null);}catch(e){}
+  await loadCo();
   const o=$('#foff');if(o){o.hidden=!OFFICIAL;if(OFFICIAL){const [y,m,dd]=OFFICIAL.from.split('-');o.innerHTML='';o.append(...fmtOfficial(dd+'.'+m));}}}
 function fmtOfficial(date){const parts=F(L.fp_official,'\u0001','\u0002',date).split(/(\u0001|\u0002)/);
   return parts.map(x=>{if(x==='\u0001'||x==='\u0002'){const b=document.createElement('b');b.textContent=shekel(x==='\u0001'?OFFICIAL.self95:OFFICIAL.full95);return b;}return document.createTextNode(x);});}
+// the companies' own published lists (one price for the whole country, not this station's)
+let COS=null;
+async function loadCo(){if(COS)return coTable();try{const d=await api('/api/fuelco');COS=d.lists||[];}catch(e){COS=null;}coTable();}
+const CO_RE={paz:/(^|[\s|,-])(פז|paz)($|[\s|,-])/i,sonol:/סונול|sonol/i,doralon:/דור ?אלון|dor ?alon|אלונית/i,delek:/(^|\|)\s*(דלק|delek)\b|delek/i};
+function coOf(st){const b=(st.brand||'')+'|'+(st.name||'');if(!COS)return null;
+  for(const id of ['paz','sonol','doralon','delek'])if(CO_RE[id].test(b))return COS.find(c=>c.id===id)||null;return null;}
+const coDate=(c)=>{const [y,m,d]=c.updated.split('-');return d+'.'+m;};
+function coTable(){const box=$('#fco'),tab=$('#fcotab');if(!box)return;box.hidden=!(COS&&COS.length);if(box.hidden)return;tab.textContent='';
+  const cell=(t,cls)=>{const e=document.createElement(cls==='v'?'b':'span');if(cls&&cls!=='v')e.className=cls;e.textContent=t;tab.appendChild(e);};
+  cell(L.co_unit,'cap');cell('', 'h');for(const k of ['f95','s95','b98','dsl'])cell(L['co_'+k],'h');
+  for(const c of COS){const n=document.createElement('span');const a=document.createElement('a');a.href=c.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=L['co_'+c.id]+' · '+coDate(c);n.appendChild(a);tab.appendChild(n);
+    for(const k of ['f95','s95','b98','dsl'])cell(c.items[k]!=null?c.items[k].toFixed(2):'—',c.items[k]!=null?'v':'h');}}
 function priceRow(st){const row=document.createElement('span');row.className='prices';
   const best=(f)=>{const vs=fuel.map(x=>pv(x,f)).filter(v=>v!=null);return vs.length>1?Math.min(...vs):null;};
   let any=false;
   for(const f of ['s95','f95','dsl']){const v=pv(st,f);if(v==null)continue;any=true;const c=document.createElement('span');c.className='pc'+(v===best(f)?' best':'');
     const l=document.createElement('span');l.textContent=L['fp_'+f];const b=document.createElement('b');b.textContent=shekel(v);const a=document.createElement('i');a.textContent=ageTxt(st.prices[f].t);c.append(l,b,a);row.appendChild(c);}
-  if(!any&&OFFICIAL){const c=document.createElement('span');c.className='pc max';c.textContent=F(L.fp_max,OFFICIAL.self95.toFixed(2));row.appendChild(c);}
+  const co=coOf(st);
+  if(!any&&co&&(co.items.f95!=null||co.items.s95!=null)){const c=document.createElement('span');c.className='pc list';c.title=L.co_note;
+    const l=document.createElement('span');l.textContent=F(L.co_chip,L['co_'+co.id]);const b=document.createElement('b');b.textContent=shekel(co.items.s95??co.items.f95);
+    const a=document.createElement('i');a.textContent=(co.items.s95!=null?L.co_s95:L.co_f95)+' · '+coDate(co);c.append(l,b,a);row.appendChild(c);}
+  else if(!any&&OFFICIAL){const c=document.createElement('span');c.className='pc max';c.textContent=F(L.fp_max,OFFICIAL.self95.toFixed(2));row.appendChild(c);}
   const u=document.createElement('button');u.type='button';u.className='upd';u.textContent=L.fp_update;u.onclick=(e)=>{e.stopPropagation();openPrice(st);};row.appendChild(u);
   return row;}
 document.querySelectorAll('[data-fsort]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.fsort===fsort));b.onclick=()=>{fsort=b.dataset.fsort;store.set('hn_fsort',fsort);
@@ -1707,6 +1730,7 @@ export function appPage(lang: Lang, origin: string) {
   <h2>${t.fuel_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div id="fstop"></div>
   <div class="official" id="foff" hidden></div>
+  <details class="colists" id="fco" hidden><summary>${t.co_title}</summary><div class="cotab" id="fcotab"></div><div class="disc">${t.co_note}</div></details>
   <div class="seg fsort" role="group" aria-label="${t.fp_sort}"><button type="button" data-fsort="route" aria-pressed="true">${t.fp_sort_route}</button><button type="button" data-fsort="s95" aria-pressed="false">${t.fp_sort_95}</button><button type="button" data-fsort="dsl" aria-pressed="false">${t.fp_sort_dsl}</button></div>
   <div class="list" id="fuellist"></div>
   <div class="disc" id="fsrc"></div>
