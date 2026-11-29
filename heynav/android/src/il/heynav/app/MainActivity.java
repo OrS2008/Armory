@@ -11,6 +11,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -80,9 +81,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "HNAndroid");
         tts = new TextToSpeech(this, status -> ttsReady = status == TextToSpeech.SUCCESS);
 
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, 1);
-        }
+        if (!hasLocation()) askLocation();
         if (state != null) web.restoreState(state); else web.loadUrl(SITE);
     }
 
@@ -98,7 +97,7 @@ public class MainActivity extends Activity {
 
     /** Location switched off on the phone: offer to turn it on (once per launch). */
     private void checkGps() {
-        if (askedGps) return;
+        if (askedGps || !hasLocation()) return;
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (lm == null || lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) return;
         askedGps = true;
@@ -156,10 +155,55 @@ public class MainActivity extends Activity {
         web.saveState(out);
     }
 
+    private boolean hasLocation() {
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Android's own permission dialog ("While using the app" / "Only this time" / "Don't allow").
+     * After "Don't allow" twice Android stops showing it: then the app's permission page, where the
+     * driver can pick any option, "Allow all the time" included.
+     */
+    private void askLocation() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        SharedPreferences p = getSharedPreferences("hn", MODE_PRIVATE);
+        boolean askedBefore = p.getBoolean("askedLocation", false);
+        boolean blocked = askedBefore && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION);
+        if (blocked) { openAppPermissions(); return; }
+        p.edit().putBoolean("askedLocation", true).apply();
+        requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, 1);
+    }
+
+    private void openAppPermissions() {
+        boolean he = !"en".equals(Locale.getDefault().getLanguage());
+        new AlertDialog.Builder(this)
+            .setTitle(he ? "צריך אישור למיקום" : "Location permission needed")
+            .setMessage(he ? "בעבר נבחר \"לא לאפשר\". במסך שייפתח: הרשאות ← מיקום, ובחר \"רק בזמן השימוש באפליקציה\" או \"לאפשר כל הזמן\"."
+                           : "Location was set to \"Don't allow\". On the next screen: Permissions → Location, then choose \"Allow only while using the app\" or \"Allow all the time\".")
+            .setPositiveButton(he ? "פתח הגדרות" : "Open settings", (d, w) -> {
+                wentToSettings = true;
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { wentToSettings = false; }
+            })
+            .setNegativeButton(he ? "לא עכשיו" : "Not now", null)
+            .show();
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        // the page asked for the location before it was allowed: start it again now that it is
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) { web.reload(); checkGps(); }
+        // allowed: the page starts the GPS again (no reload, nothing the driver typed is lost)
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            web.evaluateJavascript("window.__hnGpsRetry&&__hnGpsRetry()", null);
+            checkGps();
+        }
+    }
+
+    /** Whatever stops the location: no permission → ask; GPS switched off → its settings; else try again. */
+    private void fixLocation() {
+        if (!hasLocation()) { askLocation(); return; }
+        LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (lm != null && !lm.isProviderEnabled(LocationManager.GPS_PROVIDER) && !lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) { openLocationSettings(); return; }
+        web.evaluateJavascript("window.__hnGpsRetry&&__hnGpsRetry()", null);
     }
 
     @Override
@@ -194,6 +238,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void listen(String lang) {
             runOnUiThread(() -> MainActivity.this.listen(lang));
+        }
+
+        @JavascriptInterface
+        public void fixLocation() {
+            runOnUiThread(MainActivity.this::fixLocation);
         }
 
         @JavascriptInterface

@@ -14,7 +14,7 @@ function webview() {
   try { Object.defineProperty(navigator, 'share', { value: undefined }); } catch (e) {}
   window.__said = []; window.__stops = 0;
   window.__listen = []; window.__locset = 0;
-  window.HNAndroid = { say: (t, l) => window.__said.push([t, l]), stop: () => { window.__stops++; }, listen: (l) => window.__listen.push(l), openLocationSettings: () => { window.__locset++; } };
+  window.HNAndroid = { say: (t, l) => window.__said.push([t, l]), stop: () => { window.__stops++; }, listen: (l) => window.__listen.push(l), openLocationSettings: () => { window.__locset++; }, fixLocation: () => { window.__fix = (window.__fix || 0) + 1; } };
   // the test can switch the phone's location off
   const real = navigator.geolocation.watchPosition.bind(navigator.geolocation);
   navigator.geolocation.watchPosition = (ok, err, o) => window.__gpsOff ? (setTimeout(() => err({ code: 2, message: 'off' }), 50), 1) : real(ok, err, o);
@@ -43,11 +43,15 @@ async function phone(br, locale, label) {
   ok('opens in English', (await p.getAttribute('html', 'lang')) === 'en' && /Where to/.test(await p.getAttribute('#q', 'placeholder')));
   ok('voice search offered through the phone', !(await p.locator('#mic').isHidden()));
   await p.click('#mic');
-  ok('…the phone listens, button shows it is listening', (await p.evaluate(() => window.__listen[0])) === 'en' && /\bon\b/.test(await p.getAttribute('#mic', 'class')));
+  ok('…the phone listens in Hebrew by default, even with English on screen', (await p.evaluate(() => window.__listen[0])) === 'he' && /\bon\b/.test(await p.getAttribute('#mic', 'class')));
   await p.evaluate(() => window.__hnHeard('Dizengoff', ''));
   ok('…what was said goes into the search, button back to normal', (await p.inputValue('#q')) === 'Dizengoff' && !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
   await p.click('#mic'); await p.click('#mic');
   ok('…tap again stops listening', !/\bon\b/.test(await p.getAttribute('#mic', 'class')));
+  await p.click('#openset'); await p.click('[data-miclang="en"]'); await p.click('#setsheet .x');
+  await p.click('#mic'); await p.evaluate(() => window.__hnHeard('', 'cancel'));
+  ok('…voice search language follows its own setting', (await p.evaluate(() => window.__listen.at(-1))) === 'en');
+  await p.click('#openset'); await p.click('[data-miclang="he"]'); await p.click('#setsheet .x');
   await p.fill('#q', '');
   await p.fill('#q', 'Dizengoff');
   await p.waitForFunction(() => document.querySelectorAll('#res button').length > 0, null, { timeout: 30000 }).catch(() => {});
@@ -148,7 +152,7 @@ async function phone(br, locale, label) {
   ok('asks to turn location on', !(await p.locator('#gpssheet').isHidden()), await p.textContent('#gpstx'));
   await p.screenshot({ path: `${OUT}/android-gps-off.png` });
   await p.click('#gpson');
-  ok('…the button opens the phone\'s location settings', (await p.evaluate(() => window.__locset)) === 1);
+  ok('…the button asks the phone to fix it (permission dialog or location settings)', (await p.evaluate(() => window.__fix)) === 1, await p.textContent('#gpson').catch(() => ''));
   ok('no page errors (location off)', !errs.length, errs.join(' | '));
   await c.close();
 

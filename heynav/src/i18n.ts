@@ -270,6 +270,9 @@ const he = {
   gps_retry: "נסה שוב",
   gps_later: "לא עכשיו",
   mic_nothing: "לא שמעתי כלום. נסה שוב.",
+  mic_lang: "שפת חיפוש קולי",
+  mic_lang_sub: "באיזו שפה תגיד את היעד (לא תלוי בשפת התצוגה)",
+  gps_allow: "אשר מיקום",
 };
 export type Key = keyof typeof he;
 
@@ -543,6 +546,9 @@ const en: Record<Key, string> = {
   gps_retry: "Try again",
   gps_later: "Not now",
   mic_nothing: "I didn’t hear anything. Try again.",
+  mic_lang: "Voice search language",
+  mic_lang_sub: "The language you say destinations in (separate from the display language)",
+  gps_allow: "Allow location",
 };
 
 export const dict = (lang: Lang) => (lang === 'he' ? he : en);

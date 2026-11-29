@@ -590,10 +590,11 @@ function gpsErr(e){gpsDenied=true;if(fix&&fix.manual)return;const g=$('#gps');g.
   // ask once per visit: location switched off on the phone, or not allowed for HeyNav
   if(gpsAsked)return;gpsAsked=true;const denied=e&&e.code===1;
   $('#gpstx').textContent=denied?L.gps_denied:L.gps_off;
-  $('#gpson').textContent=window.HNAndroid&&HNAndroid.openLocationSettings?L.gps_open:L.gps_retry;
+  const app=window.HNAndroid&&(HNAndroid.fixLocation||HNAndroid.openLocationSettings);
+  $('#gpson').textContent=app?(denied?L.gps_allow:L.gps_open):L.gps_retry;
   openSheet('#gpssheet');}
 let gpsAsked=false;
-$('#gpson').onclick=()=>{closeSheets();if(window.HNAndroid&&HNAndroid.openLocationSettings){try{HNAndroid.openLocationSettings();}catch(e){}}else useGps();};
+$('#gpson').onclick=()=>{closeSheets();const A=window.HNAndroid;try{if(A&&A.fixLocation)return A.fixLocation();if(A&&A.openLocationSettings)return A.openLocationSettings();}catch(e){}useGps();};
 // the Android app calls this when the driver comes back from the location settings
 window.__hnGpsRetry=()=>{if(fix&&!fix.manual)return;gpsAsked=false;useGps();};
 
@@ -669,7 +670,7 @@ const fmtTime=(s)=>{const m=Math.max(1,Math.round(s/60));return m<60?m+' '+L.min
 const fmtClock=(s)=>{const d=new Date(Date.now()+s*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 const fmtAt=(ms)=>{const d=new Date(ms);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 const fmtKm=(m)=>(m/1000).toFixed(m>=10000?0:1)+' '+L.km;
-let opts=Object.assign({tolls:false,areas:true,voice:true,pois:true,highways:false,unpaved:false,xp:[],chatty:'full',limits:true,tol:5,chime:true,view:'3d'},store.get('hn_opts',{}));
+let opts=Object.assign({micLang:'he',tolls:false,areas:true,voice:true,pois:true,highways:false,unpaved:false,xp:[],chatty:'full',limits:true,tol:5,chime:true,view:'3d'},store.get('hn_opts',{}));
 const avoidQ=()=>{const a=[];for(const k of ['tolls','areas','highways','unpaved'])if(opts[k])a.push(k);return (a.length?'&avoid='+a.join(','):'')+(opts.xp&&opts.xp.length?'&xp='+opts.xp.map(x=>ll(x.lon,x.lat)).join(';'):'');};
 // leaving later: {mode:'dep'|'arr', t: epoch ms}; only for planning, never while driving
 let when=null;
@@ -875,6 +876,7 @@ function optBtns(){poiLegend();for(const k of ['pois','tolls','areas','highways'
   const v=muted?'off':opts.chatty;document.querySelectorAll('[data-voice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.voice===v)));
   document.querySelectorAll('[data-tol]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.tol===opts.tol)));
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===opts.view)));
+  document.querySelectorAll('[data-miclang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.miclang===(opts.micLang||'he'))));
   const n=(opts.xp||[]).length;$('#xprow').hidden=!n;$('#xpsub').textContent=F(L.avoided_n,n);}
 const saveOpts=()=>store.set('hn_opts',opts);
 for(const k of ['highways','unpaved'])$('#o-'+k).onclick=()=>{opts[k]=!opts[k];saveOpts();optBtns();};
@@ -882,6 +884,7 @@ $('#o-limits').onclick=()=>{opts.limits=!opts.limits;saveOpts();optBtns();if(!op
 $('#o-chime').onclick=()=>{opts.chime=!opts.chime;saveOpts();optBtns();if(opts.chime)chime();};
 $('#xpclear').onclick=()=>{opts.xp=[];saveOpts();optBtns();toast(L.saved);};
 document.querySelectorAll('[data-voice]').forEach(b=>b.onclick=()=>{const v=b.dataset.voice==='less'?'less':b.dataset.voice;muted=v==='off';if(v!=='off')opts.chatty=v;store.set('hn_muted',muted);saveOpts();muteBtn();optBtns();});
+document.querySelectorAll('[data-miclang]').forEach(b=>b.onclick=()=>{opts.micLang=b.dataset.miclang;saveOpts();optBtns();});
 document.querySelectorAll('[data-tol]').forEach(b=>b.onclick=()=>{opts.tol=+b.dataset.tol;saveOpts();optBtns();});
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{opts.view=b.dataset.view;saveOpts();optBtns();if(opts.view!=='3d')map.easeTo({pitch:0,duration:600});});
 for(const [id,k] of [['#o-tolls','tolls'],['#o-areas','areas']])$(id).onclick=()=>{opts[k]=!opts[k];store.set('hn_opts',opts);optBtns();if(map.getLayer('areas-fill'))map.setLayoutProperty('areas-fill','visibility','visible');};
@@ -1133,8 +1136,8 @@ $('#wnow').onclick=()=>{when=null;closeSheets();planRoute();};
   if(SR||NATIVE){$('#mic').hidden=false;$('#mic').onclick=()=>{
     if($('#mic').classList.contains('on')){try{rec&&rec.abort();}catch(e){}micOff();return;} // tap again = stop
     $('#mic').classList.add('on');$('#mic').setAttribute('aria-pressed','true');
-    if(NATIVE){try{HNAndroid.listen(LANG);}catch(e){micOff();toast(L.mic_failed,true);}return;}
-    try{rec=new SR();rec.lang=LANG==='he'?'he-IL':'en-US';rec.interimResults=false;rec.maxAlternatives=1;
+    if(NATIVE){try{HNAndroid.listen(opts.micLang||'he');}catch(e){micOff();toast(L.mic_failed,true);}return;}
+    try{rec=new SR();rec.lang=(opts.micLang||'he')==='he'?'he-IL':'en-US';rec.interimResults=false;rec.maxAlternatives=1;
       rec.onresult=(e)=>heard(e.results[0][0].transcript);
       rec.onerror=(e)=>{const er=e&&e.error;micOff();if(er==='no-speech')toast(L.mic_nothing);else if(er!=='aborted')toast(L.mic_failed,true);};
       rec.onend=micOff;rec.start();
@@ -1260,6 +1263,7 @@ export function appPage(lang: Lang, origin: string) {
   <div class="opt"><div><b>${t.limits}</b><small>${t.limits_sub}</small></div><button class="tog" type="button" role="switch" id="o-limits" aria-checked="true" aria-label="${t.limits}"></button></div>
   <div class="opt"><div><b>${t.tol}</b><small>${t.tol_sub}</small></div><div class="seg" role="group" aria-label="${t.tol}"><button type="button" data-tol="0">+0</button><button type="button" data-tol="5">+5</button><button type="button" data-tol="10">+10</button></div></div>
   <div class="opt"><div><b>${t.chime}</b></div><button class="tog" type="button" role="switch" id="o-chime" aria-checked="true" aria-label="${t.chime}"></button></div>
+  <div class="opt"><div><b>${t.mic_lang}</b><small>${t.mic_lang_sub}</small></div><div class="seg" role="group" aria-label="${t.mic_lang}"><button type="button" data-miclang="he">עברית</button><button type="button" data-miclang="en">English</button></div></div>
   <div class="kicker">${t.display}</div>
   <div class="opt"><div><b>${t.view}</b></div><div class="seg" role="group" aria-label="${t.view}"><button type="button" data-view="3d">${t.view_3d}</button><button type="button" data-view="2d">${t.view_2d}</button><button type="button" data-view="north">${t.view_north}</button></div></div>
   <div class="opt"><div><b>${t.pois}</b><small>${t.pois_sub}</small></div><button class="tog" type="button" role="switch" id="o-pois" aria-checked="true" aria-label="${t.pois}"></button></div>
