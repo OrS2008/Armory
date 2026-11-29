@@ -80,6 +80,10 @@ svg{display:block}
 .sbar:focus-within{border-color:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
 .sbar input{flex:1;min-width:0;width:0;border:0;background:transparent;outline:0;font-size:max(17px,var(--t-lg));padding:0 var(--s1)}
 .sbar input::placeholder{color:var(--muted)}
+.sbar input::-webkit-search-cancel-button{display:none}
+.sic.qx svg{width:20px;height:20px}
+.sic.mic.on{color:#fff;background:var(--bad,#d93636);border-radius:50%;animation:hnpulse 1.2s ease-in-out infinite}
+@keyframes hnpulse{50%{box-shadow:0 0 0 8px rgba(217,54,54,.18)}}
 .sic{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center;color:var(--fg2)}
 .sic svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sic.mic{color:var(--brand-ink)}.sic.mic.on{background:var(--brand2);color:var(--on-brand);animation:pulse 1.4s infinite}
@@ -215,6 +219,12 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
 .acctform label{display:grid;gap:var(--s1);font-size:var(--t-sm);color:var(--muted);font-weight:600}
 .acctform input{min-height:52px;padding:0 var(--s4);border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);color:var(--fg);font:500 var(--t-md) var(--font)}
 .acctform input:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
+.acctform input[aria-invalid=true]{border-color:var(--bad,#d93636)}
+.acctform .ferr{color:var(--bad,#d93636);font-weight:500;font-size:var(--t-sm)}
+.pwrap{position:relative;display:grid}.pwrap input{padding-inline-end:56px}
+.pwrap .eye{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);width:48px;height:44px;border:0;background:transparent;color:var(--muted);border-radius:var(--r-sm);cursor:pointer;display:grid;place-items:center}
+.pwrap .eye svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8}
+#ago[aria-busy=true]{opacity:.7;cursor:progress}
 .aerr{color:var(--bad);font-size:var(--t-sm);font-weight:600}
 .amsg{color:var(--fg2);font-size:var(--t-sm)}
 .linkbtn{all:unset;cursor:pointer;justify-self:center;color:var(--brand-ink);font-size:var(--t-sm);font-weight:600;padding:var(--s2)}
@@ -332,6 +342,8 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
   .repgrid{grid-template-columns:repeat(5,1fr)}.repgrid button{min-height:76px}
   .sheet{max-height:94vh}
 }
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.sbar input:focus-visible{outline:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 
 /** Client app. Runs as a module after MapLibre loads. */
@@ -353,7 +365,11 @@ async function api(path){
     let d=null;try{const c=new AbortController();const t=setTimeout(()=>c.abort(),7000);const r=await fetch(path,{headers:{'x-hn':'1'},signal:c.signal});clearTimeout(t);d=r.ok?await r.json():null;}catch(e){}
     if(!d||!d.ok){d=await offlineApi(path);if(!d||!d.ok){const e=new Error('offline');e.status=404;throw e;}}
     return d;}
-  const r=await fetch(path,{headers:{'x-hn':'1'}});const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok){const e=new Error(d.error||'error');e.status=r.status;throw e;}return d;}
+  if(navigator.onLine===false){const e=new Error('offline');e.status=0;throw e;}
+  // a server that never answers must not leave the app waiting: give up after 15 s
+  const c=new AbortController(),tm=setTimeout(()=>c.abort(),15000);let r;
+  try{r=await fetch(path,{headers:{'x-hn':'1'},signal:c.signal});}catch(x){const e=new Error(c.signal.aborted?'timeout':'network');e.status=0;throw e;}finally{clearTimeout(tm);}
+  const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok){const e=new Error(d.error||'error');e.status=r.status;throw e;}return d;}
 
 // ---------- icons (never mirrored: left is always left)
 function arrowPath(deg){const r=deg*Math.PI/180,ex=24+17*Math.sin(r),ey=24-17*Math.cos(r);
@@ -743,11 +759,25 @@ function renderPlaces(list,msg){const r=$('#res');r.textContent='';
   if(msg){const d=document.createElement('div');d.className='msg';d.textContent=msg;r.appendChild(d);return;}
   for(const p of list){p.name=readable(p.name);p.detail=readable(p.detail||'');const b=document.createElement('button');b.type='button';const n=document.createElement('b');n.textContent=p.name;b.appendChild(n);
     if(p.detail){const s=document.createElement('span');s.textContent=p.detail;b.appendChild(s);}b.onclick=()=>choose(p);r.appendChild(b);}}
-async function doSearch(q){const seq=++sSeq;renderPlaces([],L.searching);
-  try{const c=fix?fix.pos:map.getCenter().toArray();const d=await api('/api/search?q='+encodeURIComponent(q)+'&lat='+c[1].toFixed(3)+'&lon='+c[0].toFixed(3));
+// what went wrong, in words a driver can act on
+function failText(e,fallback){const m=e&&e.message,st=e&&e.status;
+  return m==='offline'?L.err_offline:m==='timeout'?L.err_timeout:st===429||m==='rate_limited'?L.err_busy:st>=500||m==='upstream'?L.err_provider:fallback;}
+let sLast='',sLastT=0;
+async function doSearch(q){q=String(q||'').trim();if(q.length<2)return;
+  const c=fix?fix.pos:map.getCenter().toArray(),key=q+'|'+c[1].toFixed(3)+','+c[0].toFixed(3);
+  if(key===sLast&&Date.now()-sLastT<1500&&$('#res').childElementCount)return; // same search just asked: no second request
+  sLast=key;sLastT=Date.now();const seq=++sSeq;renderPlaces([],L.searching);
+  try{const d=await api('/api/search?q='+encodeURIComponent(q)+'&lat='+c[1].toFixed(3)+'&lon='+c[0].toFixed(3));
     if(seq!==sSeq)return;d.places.length?renderPlaces(d.places):renderPlaces([],L.no_results);}
-  catch(e){if(seq===sSeq)renderPlaces([],L.search_failed);}}
-for(const id of ['#q','#from'])$(id).addEventListener('input',()=>{clearTimeout(sTimer);const q=$(id).value.trim();if(q.length<2){$('#res').textContent='';return;}sTimer=setTimeout(()=>doSearch(q),380);});
+  catch(e){sLast='';if(seq===sSeq)renderPlaces([],failText(e,L.search_failed));}}
+const qxSync=()=>{$('#qx').hidden=!$('#q').value;};
+for(const id of ['#q','#from'])$(id).addEventListener('input',()=>{clearTimeout(sTimer);qxSync();const q=$(id).value.trim();if(q.length<2){++sSeq;$('#res').textContent='';return;}sTimer=setTimeout(()=>doSearch(q),300);});
+$('#qx').onclick=()=>{clearTimeout(sTimer);++sSeq;$('#q').value='';$('#res').textContent='';qxSync();$('#q').focus();};
+// keyboard: arrow down from the box into the results, arrows between them, Escape back to the box
+for(const id of ['#q','#from'])$(id).addEventListener('keydown',e=>{if(e.key==='ArrowDown'){const b=$('#res button');if(b){e.preventDefault();b.focus();}}else if(e.key==='Escape'&&$('#res').childElementCount){e.preventDefault();++sSeq;$('#res').textContent='';}});
+$('#res').addEventListener('keydown',e=>{const all=[...$('#res').querySelectorAll('button')],i=all.indexOf(document.activeElement);if(i<0)return;
+  if(e.key==='ArrowDown'){e.preventDefault();(all[i+1]||all[i]).focus();}else if(e.key==='ArrowUp'){e.preventDefault();i?all[i-1].focus():$(picking?'#from':'#q').focus();}
+  else if(e.key==='Escape'){e.preventDefault();$(picking?'#from':'#q').focus();}});
 $('#from').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const q=$('#from').value.trim();if(q.length>=2){clearTimeout(sTimer);doSearch(q);}}});
 $('#sf').addEventListener('submit',e=>{e.preventDefault();const q=$('#q').value.trim();if(q.length>=2){clearTimeout(sTimer);doSearch(q);}});
 function chips(){const c=$('#chips');c.textContent='';const add=(txt,cls,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=txt;if(cls)b.className=cls;b.onclick=fn;c.appendChild(b);};
@@ -815,6 +845,7 @@ const zoned=(dayAdd,h,mi)=>{const t=tzParts(NOW());const guess=Date.UTC(t.year,t
 const fmtAt=(ms)=>{const t=tzParts(ms);return String(t.hour).padStart(2,'0')+':'+String(t.minute).padStart(2,'0');};
 const fmtClock=(s)=>fmtAt(NOW()+s*1000);
 const fmtKm=(m)=>(m/1000).toFixed(m>=10000?0:1)+' '+L.km;
+let routeIgnored=[];
 let opts=Object.assign({notes:true,micLang:'he',tolls:false,areas:true,voice:true,pois:true,highways:false,unpaved:false,xp:[],chatty:'full',limits:true,tol:5,chime:true,view:'3d'},store.get('hn_opts',{}));
 const avoidQ=()=>{const a=[];for(const k of ['tolls','areas','highways','unpaved'])if(opts[k])a.push(k);return (a.length?'&avoid='+a.join(','):'')+(opts.xp&&opts.xp.length?'&xp='+opts.xp.map(x=>ll(x.lon,x.lat)).join(';'):'');};
 // leaving later: {mode:'dep'|'arr', t: epoch ms}; only for planning, never while driving
@@ -822,7 +853,7 @@ let when=null;
 const whenQ=()=>when&&mode!=='nav'?'&'+(when.mode==='dep'?'depart':'arrive')+'='+when.t:'';
 const ll=(lon,lat)=>lon.toFixed(6)+','+lat.toFixed(6);
 function routeUrl(from,bearing){return '/api/route?from='+ll(from[0],from[1])+'&to='+ll(dest.lon,dest.lat)+(stop?'&via='+ll(stop.lon,stop.lat):'')+(bearing!=null?'&bearing='+Math.round(bearing):'')+avoidQ()+whenQ();}
-async function choose(p){$('#res').textContent='';$('#q').blur();
+async function choose(p){++sSeq;clearTimeout(sTimer);$('#res').textContent='';$('#q').blur();
   if(picking)return setManual(p);
   if(!fix){startPick(p);return;}
   $('#pmanual').hidden=!fix.manual;
@@ -835,7 +866,7 @@ async function choose(p){$('#res').textContent='';$('#q').blur();
 async function planRoute(){$('#psum').textContent=L.calc;$('#go').disabled=true;setMode('preview');
   $('#alts').textContent='';$('#pextra').textContent='';stopBar();
   try{const d=await api(routeUrl(fix.pos,null));
-    routes=(d.routes||[d.route]).map(localizeRoute);routeShortest=d.shortest??0;routeBest=d.best??0;pickRoute(routeBest);
+    routes=(d.routes||[d.route]).map(localizeRoute);routeIgnored=d.ignored||[];routeShortest=d.shortest??0;routeBest=d.best??0;pickRoute(routeBest);
     $('#go').disabled=false;
     const b=new ml.LngLatBounds();routes.forEach(r=>r.geometry.forEach(c=>b.extend(c)));map.fitBounds(b,{padding:{top:80,bottom:80,left:LANG==='he'?60:600,right:LANG==='he'?600:60},duration:900,maxZoom:16});map.once('idle',relocalize);}
   catch(e){$('#psum').textContent=L.route_failed;}}
@@ -875,7 +906,8 @@ function pickRoute(i){routeIdx=i;route=routes[i];routeData=route.geometry;remain
     for(const [k,lab] of [['tag',L.r6_tag],['video',L.r6_video],['casual',L.r6_casual]]){const c=document.createElement('span');c.className='pc'+(k==='tag'?' best':'');
       const b=document.createElement('b');b.textContent=shekel(r6.price[k]);const t=document.createElement('span');t.textContent=lab;c.append(b,t);pr.appendChild(c);}
     box.appendChild(pr);const n=document.createElement('div');n.className='disc';const [y,m,dd]=r6.from.split('-');n.textContent=(r6.north?L.r6_north+' · ':'')+F(L.r6_note,dd+'.'+m+'.'+y);box.appendChild(n);px.appendChild(box);}
-  if(route.areas&&route.areas.length){const w=document.createElement('div');w.className='warn';w.textContent=F(L.area_warn,route.areas.map(areaName).join(', '));px.appendChild(w);}}
+  if(route.areas&&route.areas.length){const w=document.createElement('div');w.className='warn';w.textContent=F(L.area_warn,route.areas.map(areaName).join(', '));px.appendChild(w);}
+  if(routeIgnored.length){const w=document.createElement('div');w.className='warn';w.id='pignored';w.textContent='⚠️ '+F(L.avoid_ignored,routeIgnored.map(k=>L['avoid_'+k]||L.avoided_roads).join(', '));px.appendChild(w);}}
 const AREA_HE={Jenin:'ג׳נין',Tubas:'טובאס',Nablus:'שכם',Tulkarm:'טולכרם',Qalqilya:'קלקיליה',Salfit:'סלפית',Ramallah:'רמאללה','Al-Bireh':'אל-בירה',Jericho:'יריחו',Bethlehem:'בית לחם','Beit Sahour':'בית סאחור',Hebron:'חברון',Halhul:'חלחול',Dura:'דורא'};
 const areaName=(n)=>LANG==='he'?(AREA_HE[n]||n):n;
 map.on('click','alts-line',(e)=>{const f=e.features&&e.features[0];if(f&&mode==='preview'){pickRoute(f.properties.i);}});
@@ -1032,7 +1064,18 @@ map.on('click','cams-dot',(e)=>{const f=e.features&&e.features[0];if(!f)return;c
   new ml.Popup({closeButton:true,offset:10,maxWidth:'300px'}).setLngLat(e.lngLat).setDOMContent(box).addTo(map);e.preventDefault&&e.preventDefault();window.__camClick=Date.now();});
 
 // ---------- sheets
-function openSheet(id){$('#veil').hidden=false;$(id).hidden=false;}
+// dialogs: focus goes in, Tab stays inside, Escape closes, focus comes back to what opened it
+let sheetBack=null;
+const FOCUSABLE='button:not([disabled]):not([hidden]),input:not([disabled]):not([type=hidden]),select,textarea,a[href],[tabindex]:not([tabindex="-1"])';
+const openSheetEl=()=>[...document.querySelectorAll('.sheet')].find(x=>!x.hidden);
+const visibleIn=(el)=>[...el.querySelectorAll(FOCUSABLE)].filter(x=>x.offsetParent!==null||x===document.activeElement);
+function openSheet(id){const a=document.activeElement;if(a&&a!==document.body&&!a.closest('.sheet'))sheetBack=a;
+  $('#veil').hidden=false;const el=$(id);el.hidden=false;
+  setTimeout(()=>{if(el.hidden||el.contains(document.activeElement))return;const f=visibleIn(el);const first=f.find(x=>x.tagName==='INPUT')||f.find(x=>!x.classList.contains('x'))||f[0];if(first)first.focus({preventScroll:true});},60);}
+document.addEventListener('keydown',e=>{const el=openSheetEl();if(!el)return;
+  if(e.key==='Escape'){e.preventDefault();closeSheets();return;}
+  if(e.key==='Tab'){const f=visibleIn(el);if(!f.length)return;const i=f.indexOf(document.activeElement);
+    if(e.shiftKey&&(i<=0)){e.preventDefault();f[f.length-1].focus();}else if(!e.shiftKey&&(i===-1||i===f.length-1)){e.preventDefault();f[0].focus();}}});
 // ---------- account (optional): username + password; keeps home, work and favourites on every device
 let me=null,syncT=null;
 function avEl(el,u){const a=u&&u.avatar;el.textContent=a?a.e:((u&&(u.nick||u.email)||'?')[0]||'?').toUpperCase();el.style.background=a?a.c:'';}
@@ -1049,16 +1092,32 @@ async function signedIn(u){me=u;const out=mergeIn(u.data||{});acctUi();if(JSON.s
 fetch('/api/me',{headers:{'x-hn':'1'},credentials:'same-origin'}).then(r=>r.json()).then(d=>{if(d&&d.ok&&d.user)signedIn(d.user);}).catch(()=>{});
 let amode='login',awho='';
 function aMode(m,msg){amode=m;const f=$('#acctform');f.dataset.mode=m;f.querySelectorAll('[data-m]').forEach(el=>el.hidden=!el.dataset.m.split(' ').includes(m));
-  $('#aerr').hidden=true;const g=$('#amsg');g.hidden=!msg;g.textContent=msg||'';
+  $('#aerr').hidden=true;fClear();const g=$('#amsg');g.hidden=!msg;g.textContent=msg||'';
   $('#apl').textContent=m==='reset'?L.new_password:L.password;
-  $('#ap').setAttribute('autocomplete',m==='login'?'current-password':'new-password');
+  $('#ap').setAttribute('autocomplete',m==='login'?'current-password':'new-password');$('#ap').type='password';$('#apeye').setAttribute('aria-pressed','false');$('#apeye').setAttribute('aria-label',L.show_pw);
   $('#ago').textContent={login:L.sign_in,register:L.sign_up,code:L.confirm,forgot:L.send_code,reset:L.save_password}[m];
   $('#aalt').textContent={login:L.sign_up,register:L.have_account,code:L.resend_code,forgot:L.have_account,reset:L.resend_code}[m];
   setTimeout(()=>{const first=[...f.querySelectorAll('label:not([hidden]) input')][0];if(first)first.focus();},50);}
 $('#acctbtn').onclick=()=>{$('#setsheet').hidden=true;if(me){openProfile(false);return;}openSheet('#acctsheet');aMode('login');};
 const aErr=(err,id)=>{const e=$(id||'#aerr');e.textContent=L['acct_err_'+err.message]||L.acct_err_net;e.hidden=false;};
 async function aDone(d){$('#ap').value='';$('#ac').value='';await signedIn(d.user);closeSheets();if(d.fresh||!d.user.nick)openProfile(true);else toast(F(L.acct_hello,d.user.nick));}
-$('#acctform').onsubmit=async(ev)=>{ev.preventDefault();const email=$('#au').value.trim(),pw=$('#ap').value,code=$('#ac').value.trim();$('#aerr').hidden=true;
+// checked here first (the server checks again): nothing is sent until the form makes sense
+const EMAIL_OK=/^[^\s@<>"]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+function fErr(id,msg){const i=$(id),e=$(id+'-e');i.setAttribute('aria-invalid',msg?'true':'false');e.textContent=msg||'';e.hidden=!msg;}
+function fClear(){for(const id of ['#au','#ac','#ap'])fErr(id,'');}
+function aCheck(m,email,pw,code){fClear();const bad=[];
+  if(m==='login'||m==='register'||m==='forgot'){if(!email)bad.push(['#au',L.v_email_req]);else if(!EMAIL_OK.test(email))bad.push(['#au',L.acct_err_bad_email]);}
+  if(m==='code'||m==='reset'){if(!/^\d{6}$/.test(code))bad.push(['#ac',L.v_code]);}
+  if(m==='login'&&!pw)bad.push(['#ap',L.v_pw_req]);
+  if((m==='register'||m==='reset')){if(!pw)bad.push(['#ap',L.v_pw_req]);else if(pw.length<8)bad.push(['#ap',L.acct_err_bad_password]);}
+  bad.forEach(([id,msg])=>fErr(id,msg));if(bad.length)$(bad[0][0]).focus();return !bad.length;}
+for(const id of ['#au','#ac','#ap'])$(id).addEventListener('input',()=>{if($(id).getAttribute('aria-invalid')==='true')fErr(id,'');});
+$('#apeye').onclick=()=>{const i=$('#ap'),show=i.type==='password';i.type=show?'text':'password';$('#apeye').setAttribute('aria-pressed',String(show));$('#apeye').setAttribute('aria-label',show?L.hide_pw:L.show_pw);i.focus();};
+let aBusy=false;
+const aBusySet=(b)=>{aBusy=b;const g=$('#ago');g.disabled=b;g.setAttribute('aria-busy',String(b));$('#aalt').disabled=b;};
+$('#acctform').onsubmit=async(ev)=>{ev.preventDefault();if(aBusy)return;const email=$('#au').value.trim(),pw=$('#ap').value,code=$('#ac').value.trim();$('#aerr').hidden=true;
+  if(!aCheck(amode,email,pw,code))return;
+  aBusySet(true);
   try{
     if(amode==='login')await aDone(await acctPost('/api/auth/login',{email,password:pw}));
     else if(amode==='register'){const d=await acctPost('/api/auth/register',{email,password:pw});awho=email;aMode('code',F(L.code_sent,d.email));}
@@ -1068,7 +1127,8 @@ $('#acctform').onsubmit=async(ev)=>{ev.preventDefault();const email=$('#au').val
   }catch(err){
     if(err.message==='unverified'){awho=email;aMode('code',L.acct_err_unverified);try{await acctPost('/api/auth/resend',{email});}catch(e){}return;}
     if(err.message==='already'){aMode('login',L.acct_err_already);return;}
-    aErr(err);}};
+    aErr(err);}
+  finally{aBusySet(false);}};
 $('#aalt').onclick=async()=>{
   if(amode==='login')aMode('register');else if(amode==='register'||amode==='forgot')aMode('login');
   else{try{await acctPost(amode==='code'?'/api/auth/resend':'/api/auth/forgot',{email:awho});toast(L.code_resent);}catch(err){aErr(err);}}};
@@ -1093,7 +1153,8 @@ $('#pwform').onsubmit=async(ev)=>{ev.preventDefault();$('#pwerr').hidden=true;
 $('#psignout').onclick=async()=>{try{await acctPost('/api/auth/logout',{});}catch(e){}me=null;acctUi();closeSheets();};
 $('#delform').onsubmit=async(ev)=>{ev.preventDefault();$('#delerr').hidden=true;
   try{await acctPost('/api/me/delete',{password:$('#pdel').value});$('#pdel').value='';me=null;acctUi();closeSheets();toast(L.deleted);}catch(err){aErr(err,'#delerr');}};
-function closeSheets(){$('#veil').hidden=true;document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);}
+function closeSheets(){const was=!!openSheetEl();$('#veil').hidden=true;document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);
+  if(was&&sheetBack&&sheetBack.isConnected&&sheetBack.offsetParent!==null){try{sheetBack.focus({preventScroll:true});}catch(e){}}sheetBack=null;}
 $('#veil').onclick=closeSheets;
 window.__hnBack=()=>{if(!$('#veil').hidden){closeSheets();return true;}return false;};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
 $('#openset').onclick=()=>{optBtns();themeBtns();openSheet('#setsheet');};
@@ -1307,13 +1368,17 @@ $('#sharecopy').onclick=()=>{const i=$('#sharelink');const ok=()=>toast(L.share_
 $('#sharestop').onclick=()=>{endShare(false);closeSheets();toast(L.share_stopped);};
 
 // ---------- places of one kind nearby: parking at the destination, fuel / coffee / chargers near me
-const CAT_ICON={parking:'🅿️',fuel:'⛽',charge:'⚡',food:'🍔',cafe:'☕',pharmacy:'💊',atm:'🏧',grocery:'🛒'};
+const CAT_ICON={parking:'🅿️',fuel:'⛽',charge:'⚡',food:'🍔',cafe:'☕',pharmacy:'💊',atm:'🏧',grocery:'🛒',hotel:'🏨',mall:'🛍️',hospital:'🏥',attraction:'🎡',bar:'🍸',bank:'🏦',school:'🏫',synagogue:'🕍'};
 let nearSeq=0;
 const CAT_SVG={parking:'<path d="M7 20V4h6a4.5 4.5 0 0 1 0 9H7"/>',fuel:'<path d="M5 20V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v15M3.5 20h12M5 10h9M14 8l3.5 2.5V17a1.5 1.5 0 0 0 3 0V9l-2.5-3"/>',
   charge:'<circle cx="12" cy="12" r="8.5"/><path d="M12.8 6.5 9 12.5h3.5l-1.3 5 3.8-6h-3.5z"/>',food:'<path d="M7 3v7a2 2 0 0 0 2 2v9M11 3v7a2 2 0 0 1-2 2M9 3v6M16.5 21V3c-2 1.5-3 4-3 7v3h3"/>',
   cafe:'<path d="M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M7 3.5c0 1 1 1.5 1 2.5M11 3.5c0 1 1 1.5 1 2.5"/>',
   pharmacy:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>',atm:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5h.01M17.5 14.5h.01"/>',
-  grocery:'<path d="M3 4h2l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.1L20 8H6M9.5 20h.01M17 20h.01"/>'};
+  grocery:'<path d="M3 4h2l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.1L20 8H6M9.5 20h.01M17 20h.01"/>',
+  hotel:'<path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M6.5 11.5h.01"/>',mall:'<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
+  hospital:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/>',attraction:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+  bar:'<path d="M5 4h14l-7 8zM12 12v8M8 20h8"/>',bank:'<path d="M3 9l9-5 9 5M5 9v9M9.5 9v9M14.5 9v9M19 9v9M3 20h18"/>',
+  school:'<path d="M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5"/>',synagogue:'<path d="M12 3l3 5h-6zM12 21l-3-5h6zM4.5 8h15l-7.5 13zM4.5 16h15L12 3z"/>'};
 function catsRow(){const c=$('#cats');c.textContent='';for(const k of Object.keys(CAT_ICON)){const b=document.createElement('button');b.type='button';
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+(CAT_SVG[k]||'')+'</svg>';const t=document.createElement('span');t.textContent=L['cat_'+k];b.appendChild(t);
   b.onclick=()=>openNear(k,fix?fix.pos:map.getCenter().toArray());c.appendChild(b);}}
@@ -1321,7 +1386,7 @@ async function openNear(cat,at,title){const box=$('#nearlist');$('#neartitle').t
   const msg=(t)=>{box.textContent='';const m=document.createElement('div');m.className='msg';m.textContent=t;box.appendChild(m);};
   msg(L.near_loading);openSheet('#nearsheet');const seq=++nearSeq;
   try{const d=await api('/api/near?cat='+cat+'&at='+ll(at[0],at[1]));if(seq!==nearSeq)return;
-    if(!d.places.length)return msg(L.near_none);box.textContent='';$('#nearsrc').textContent='© '+d.source;
+    if(!d||!d.ok)return msg(L.near_failed);if(!d.places.length)return msg(L.near_none);box.textContent='';$('#nearsrc').textContent='© '+d.source+' · '+F(L.near_count,d.places.length);
     for(const x of d.places){const r=document.createElement('button');r.type='button';
       const ic=document.createElement('span');ic.className='ic';ic.textContent=CAT_ICON[cat];logoIc(ic,x.name,null);
       const tx=document.createElement('span');tx.className='tx';tx.textContent=readable(x.name)||L['cat_'+cat];
@@ -1331,7 +1396,7 @@ async function openNear(cat,at,title){const box=$('#nearlist');$('#neartitle').t
       // while driving: parking replaces the destination, anything else becomes a stop on the way
       r.onclick=()=>{closeSheets();if(mode==='nav'){if(cat==='parking'){cancelRoute();choose(pl);}else addStop(pl);}else choose(pl);};
       box.appendChild(r);}}
-  catch(e){if(seq===nearSeq)msg(L.near_failed);}}
+  catch(e){if(seq===nearSeq)msg(failText(e,L.near_failed));}}
 $('#ppark').onclick=()=>{if(dest)openNear('parking',[dest.lon,dest.lat],L.park_near);};
 $('#openpark').onclick=()=>{if(dest)openNear('parking',[dest.lon,dest.lat],L.park_near);};
 
@@ -1375,21 +1440,30 @@ window.__hnNote=(pkg,app,from)=>{if(!opts.notes)return;const ic=(NOTE_IC.find(([
 $('#note').onclick=()=>{$('#note').hidden=true;};
 
 // ---------- voice search (where the browser offers it)
-{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const NATIVE=!!(window.HNAndroid&&HNAndroid.listen);let rec=null,recT=0;
-  const micOff=()=>{$('#mic').classList.remove('on');$('#mic').setAttribute('aria-pressed','false');clearTimeout(recT);rec=null;};
-  const heard=(t)=>{micOff();if(t){$('#q').value=t;doSearch(t);}};
+{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const NATIVE=!!(window.HNAndroid&&HNAndroid.listen);let rec=null,recT=0,got=false;
+  const mic=$('#mic');
+  const micOff=()=>{mic.classList.remove('on');mic.setAttribute('aria-pressed','false');mic.setAttribute('aria-label',L.mic);clearTimeout(recT);rec=null;};
+  const micOn=()=>{mic.classList.add('on');mic.setAttribute('aria-pressed','true');mic.setAttribute('aria-label',L.mic_stop);};
+  const heard=(t)=>{micOff();if(t){$('#q').value=t;qxSync();doSearch(t);}};
+  // each failure has its own reason; nothing is recorded or kept: the browser/phone turns speech into text and only the text is used
+  const ERR={'not-allowed':'mic_denied','service-not-allowed':'mic_service','audio-capture':'mic_nomic',network:'mic_network','language-not-supported':'mic_lang_na','no-speech':'mic_nothing'};
+  const fail=(code)=>{micOff();if(code==='aborted'||code==='cancel')return;const k=ERR[code]||'mic_failed';toast(L[k],k!=='mic_nothing');};
   // the Android app's own speech recognizer answers here (err: 'none' = no recognizer on the phone, 'cancel' = closed)
-  window.__hnHeard=(t,err)=>{heard(t);if(!t&&err==='none')toast(L.mic_failed,true);};
-  if(SR||NATIVE){$('#mic').hidden=false;$('#mic').onclick=()=>{
-    if($('#mic').classList.contains('on')){try{rec&&rec.abort();}catch(e){}micOff();return;} // tap again = stop
-    $('#mic').classList.add('on');$('#mic').setAttribute('aria-pressed','true');
-    if(NATIVE){try{HNAndroid.listen(opts.micLang||'he');}catch(e){micOff();toast(L.mic_failed,true);}return;}
-    try{rec=new SR();rec.lang=(opts.micLang||'he')==='he'?'he-IL':'en-US';rec.interimResults=false;rec.maxAlternatives=1;
-      rec.onresult=(e)=>heard(e.results[0][0].transcript);
-      rec.onerror=(e)=>{const er=e&&e.error;micOff();if(er==='no-speech')toast(L.mic_nothing);else if(er!=='aborted')toast(L.mic_failed,true);};
-      rec.onend=micOff;rec.start();
-      recT=setTimeout(()=>{try{rec&&rec.stop();}catch(e){}micOff();},10000); // some browsers (Brave) never answer: give up after 10 s
-    }catch(e){micOff();toast(L.mic_failed,true);}};}}
+  window.__hnHeard=(t,err)=>{if(t)return heard(t);fail(err==='none'?'service-not-allowed':err==='cancel'?'cancel':'no-speech');};
+  mic.onclick=async()=>{
+    if(mic.classList.contains('on')){try{rec&&rec.abort();}catch(e){}micOff();toast(L.mic_cancelled);return;} // tap again = stop
+    if(!NATIVE&&!SR)return toast(L.mic_unsupported,true);
+    if(!NATIVE&&!window.isSecureContext)return toast(L.mic_insecure,true);
+    if(!NATIVE&&navigator.permissions&&navigator.permissions.query){try{const p=await navigator.permissions.query({name:'microphone'});if(p.state==='denied')return toast(L.mic_denied,true);}catch(e){}}
+    micOn();
+    if(NATIVE){try{HNAndroid.listen(opts.micLang||'he');}catch(e){fail('service-not-allowed');}return;}
+    try{got=false;rec=new SR();rec.lang=(opts.micLang||'he')==='he'?'he-IL':'en-US';rec.interimResults=false;rec.maxAlternatives=1;
+      rec.onstart=()=>toast(F(L.mic_listening,(opts.micLang||'he')==='he'?L.lang_he:L.lang_en));
+      rec.onresult=(e)=>{got=true;heard(e.results[0][0].transcript);};
+      rec.onerror=(e)=>{got=true;fail(e&&e.error);};
+      rec.onend=()=>{if(rec&&!got)fail('no-speech');else micOff();};rec.start();
+      recT=setTimeout(()=>{try{rec&&rec.abort();}catch(e){}if(rec){got=true;fail('network');}},12000); // some browsers (Brave) never answer
+    }catch(e){fail('service-not-allowed');}};}
 
 // ---------- test drive (kept for automated checks only; no button): moves along the route as if driving, through the same guidance code
 function startSim(){const cum=NAVCORE.cumulative(route.geometry);sim={along:0,cum,timer:setInterval(simTick,1000)};}
@@ -1436,8 +1510,8 @@ export function appPage(lang: Lang, origin: string) {
   <div class="shead"><button class="iconbtn" id="openset" type="button" aria-label="${t.settings}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="brand">HeyNav</div><button class="iconbtn" id="locbtn" type="button" aria-label="${t.recenter}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.5l7.5 3L13.5 21z"/></svg></button></div>
   <button type="button" class="origin" id="origbtn"><span class="odl" aria-hidden="true"></span><span id="origtx">${t.from_gps}</span><span class="chev" aria-hidden="true">▾</span></button>
   <div class="od" id="fromrow" hidden><div class="odrow"><span class="odl" aria-hidden="true"></span><input id="from" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${t.from_gps}" aria-label="${t.from_label}" maxlength="120"><button class="mini" id="fromx" type="button" aria-label="${t.use_gps}" hidden>✕</button></div></div>
-  <form id="sf" role="search" class="sbar"><button type="submit" class="sic" aria-label="${t.where}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${t.where}" aria-label="${t.to_label}" maxlength="120"><button class="sic mic" id="mic" type="button" aria-label="${t.mic}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></form>
-  <div id="res" role="listbox"></div>
+  <form id="sf" role="search" class="sbar"><button type="submit" class="sic" aria-label="${t.where}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="${t.where}" aria-label="${t.to_label}" aria-controls="res" maxlength="120"><button class="sic qx" id="qx" type="button" aria-label="${t.clear_search}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><button class="sic mic" id="mic" type="button" aria-label="${t.mic}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></form>
+  <div id="res" aria-live="polite"></div>
   <div class="pills" id="pills">
     <button type="button" id="phome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>${t.home}</button>
     <button type="button" id="pwork"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M3.5 12.5h17"/></svg>${t.work}</button>
@@ -1501,13 +1575,13 @@ export function appPage(lang: Lang, origin: string) {
 </div>
 <div id="speedo" hidden aria-live="off"><svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="spdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a9d8f"/><stop offset="1" stop-color="#4f8fb3"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="50"/><circle class="arc" id="spdarc" cx="60" cy="60" r="50"/></svg><b id="spd">0</b><span>${t.kmh}</span><span class="lim" id="lim" role="img" aria-label="${t.speed_limit}" hidden></span></div>
 <div id="veil" hidden></div>
-<section id="acctsheet" class="sheet" hidden role="dialog" aria-label="${t.account}">
+<section id="acctsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.account}">
   <h2>${t.account}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
-  <form id="acctform" class="acctform" autocomplete="on" data-mode="login">
+  <form id="acctform" class="acctform" autocomplete="on" novalidate data-mode="login">
     <div class="small amsg" id="amsg" hidden></div>
-    <label data-m="login register forgot">${t.email}<input id="au" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="120"></label>
-    <label data-m="code reset">${t.code}<input id="ac" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*"></label>
-    <label data-m="login register reset"><span id="apl">${t.password}</span><input id="ap" name="password" type="password" autocomplete="current-password" maxlength="128"></label>
+    <label data-m="login register forgot">${t.email}<input id="au" name="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="au-e"><small class="ferr" id="au-e" hidden></small></label>
+    <label data-m="code reset">${t.code}<input id="ac" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="ac-e"><small class="ferr" id="ac-e" hidden></small></label>
+    <label data-m="login register reset"><span id="apl">${t.password}</span><span class="pwrap"><input id="ap" name="password" type="password" autocomplete="current-password" maxlength="128" aria-describedby="ap-e"><button class="eye" type="button" id="apeye" aria-label="${t.show_pw}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span><small class="ferr" id="ap-e" hidden></small></label>
     <div class="aerr" id="aerr" role="alert" hidden></div>
     <button class="btn primary big" type="submit" id="ago">${t.sign_in}</button>
     <button class="btn outline" type="button" id="aalt">${t.sign_up}</button>
@@ -1516,7 +1590,7 @@ export function appPage(lang: Lang, origin: string) {
     <div class="small" data-m="register">${t.agree_terms}</div>
   </form>
 </section>
-<section id="profsheet" class="sheet" hidden role="dialog" aria-label="${t.profile}">
+<section id="profsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.profile}">
   <h2>${t.profile}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="small amsg" id="pwelcome" hidden>${t.profile_welcome}</div>
   <div class="phead"><div class="av big" id="pav"></div><div><b id="pnick"></b><small id="pmeta"></small></div></div>
@@ -1546,7 +1620,7 @@ export function appPage(lang: Lang, origin: string) {
     </form>
   </details>
 </section>
-<section id="repsheet" class="sheet" hidden role="dialog" aria-label="${t.report_title}">
+<section id="repsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.report_title}">
   <h2>${t.report_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="repgrid">
     <button type="button" data-rep="police"><i>🚓</i>${t.rep_police}</button>
@@ -1560,7 +1634,7 @@ export function appPage(lang: Lang, origin: string) {
     <button type="button" data-rep="weather"><i>🌫️</i>${t.rep_weather}</button>
   </div>
 </section>
-<section id="setsheet" class="sheet" hidden role="dialog" aria-label="${t.settings}">
+<section id="setsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.settings}">
   <h2>${t.settings}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="kicker sect">${t.account}</div>
   <div class="group"><div class="opt acct"><div class="av" id="acctav" hidden></div><div class="acctx"><b id="acctname">${t.acct_out}</b><small id="acctsub">${t.acct_out_sub}</small></div><button class="btn soft" type="button" id="acctbtn">${t.sign_in}</button></div></div>
@@ -1594,12 +1668,12 @@ export function appPage(lang: Lang, origin: string) {
   </div>
   <div class="disc">${t.safety}<br>${t.disclaimer}<br>${t.cams_credit}<br><a href="/terms">${t.terms}</a> · <a href="/privacy">${t.privacy}</a></div>
 </section>
-<section id="stepsheet" class="sheet" hidden role="dialog" aria-label="${t.steps_title}">
+<section id="stepsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.steps_title}">
   <h2>${t.steps_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="small" id="stepsum"></div>
   <div class="list" id="steplist"></div>
 </section>
-<section id="fuelsheet" class="sheet" hidden role="dialog" aria-label="${t.fuel_title}">
+<section id="fuelsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.fuel_title}">
   <h2>${t.fuel_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div id="fstop"></div>
   <div class="official" id="foff" hidden></div>
@@ -1607,7 +1681,7 @@ export function appPage(lang: Lang, origin: string) {
   <div class="list" id="fuellist"></div>
   <div class="disc" id="fsrc"></div>
 </section>
-<section id="placesheet" class="sheet place" hidden role="dialog" aria-label="${t.pl_title}">
+<section id="placesheet" class="sheet place" hidden role="dialog" aria-modal="true" aria-label="${t.pl_title}">
   <div id="plhero" class="plhero"></div><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="plhead"><h2 id="plname"></h2><span id="plcat" class="plcat"></span></div>
   <div class="plmeta"><span id="plrate" hidden></span><span id="plopen" hidden></span><span id="pldist"></span><span id="plload" class="small">${t.pl_loading}</span></div>
@@ -1616,7 +1690,7 @@ export function appPage(lang: Lang, origin: string) {
   <div class="row"><button class="btn primary" id="plgo" type="button"></button><button class="btn ghost" id="plstop" type="button" hidden>${t.fuel_add}</button></div>
   <div class="row"><a class="btn" id="plcall" hidden></a><a class="btn" id="plweb" target="_blank" rel="noopener noreferrer" hidden></a></div>
 </section>
-<section id="pricesheet" class="sheet" hidden role="dialog" aria-label="${t.fp_title}">
+<section id="pricesheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.fp_title}">
   <h2 id="pstname">${t.fp_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="small">${t.fp_hint}</div>
   <form class="pform" id="pform">
@@ -1626,21 +1700,21 @@ export function appPage(lang: Lang, origin: string) {
     <button class="btn primary" type="submit">${t.fp_save}</button>
   </form>
 </section>
-<section id="favsheet" class="sheet" hidden role="dialog" aria-label="${t.favorites}">
+<section id="favsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.favorites}">
   <h2>${t.favorites}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="list" id="favlist"></div>
 </section>
-<section id="gpssheet" class="sheet" hidden role="dialog" aria-label="${t.gps_title}">
+<section id="gpssheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.gps_title}">
   <h2>📍 ${t.gps_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="small" id="gpstx"></div>
   <div class="row"><button class="btn primary" type="button" id="gpson"></button><button class="btn" type="button" data-close>${t.gps_later}</button></div>
 </section>
-<section id="nearsheet" class="sheet" hidden role="dialog" aria-label="${t.near_title}">
+<section id="nearsheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.near_title}">
   <h2 id="neartitle">${t.near_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="list" id="nearlist"></div>
   <div class="disc" id="nearsrc"></div>
 </section>
-<section id="whensheet" class="sheet" hidden role="dialog" aria-label="${t.when_title}">
+<section id="whensheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.when_title}">
   <h2>${t.when_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="when">
     <div class="seg" role="group"><button type="button" data-wmode="dep" aria-pressed="true">${t.when_leave}</button><button type="button" data-wmode="arr" aria-pressed="false">${t.when_arrive}</button></div>
@@ -1650,7 +1724,7 @@ export function appPage(lang: Lang, origin: string) {
     <div class="row"><button class="btn primary" type="button" id="wgo">${t.when_apply}</button><button class="btn" type="button" id="wnow">${t.when_now}</button></div>
   </div>
 </section>
-<section id="sharesheet" class="sheet" hidden role="dialog" aria-label="${t.share_title}">
+<section id="sharesheet" class="sheet" hidden role="dialog" aria-modal="true" aria-label="${t.share_title}">
   <h2>📤 ${t.share_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="small">${t.share_hint}</div>
   <div class="linkbox"><input id="sharelink" readonly aria-label="${t.share}"><button class="btn primary" type="button" id="sharecopy">${t.share_copy}</button></div>

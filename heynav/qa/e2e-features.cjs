@@ -17,7 +17,7 @@ const ok = (name, cond, extra = '') => { checks.push(!!cond); console.log((cond 
   await p.goto(B + '/?lang=' + lang);
   await p.waitForFunction(() => document.querySelector('#gps')?.textContent?.includes('GPS'), null, { timeout: 20000 });
   await p.waitForTimeout(1500);
-  ok('category row under the search', await p.locator('#cats button').count() === 8);
+  ok('category row under the search (16 categories)', await p.locator('#cats button').count() === 16);
   await p.screenshot({ path: `${OUT}/feat-browse.png` });
 
   // Parking near me

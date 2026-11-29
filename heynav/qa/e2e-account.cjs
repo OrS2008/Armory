@@ -22,7 +22,7 @@ const ok = (n, c, x = '') => { checks.push(!!c); console.log((c ? '  ✅ ' : '  
   const vis = await p.evaluate(() => [...document.querySelectorAll('#acctform label')].filter((l) => !l.hidden).map((l) => l.querySelector('input').id));
   ok('sign-up is only email and password', JSON.stringify(vis) === '["au","ap"]', JSON.stringify(vis));
   await p.fill('#au', email); await p.fill('#ap', 'short'); await p.click('#ago'); await p.waitForTimeout(600);
-  ok('short password refused with a clear message', /8 תווים/.test(await p.textContent('#aerr')));
+  ok('short password refused with a clear message', /8 תווים/.test(await p.textContent('#ap-e')));
   await p.fill('#ap', pw);
   await p.screenshot({ path: `${OUT}/acct-1-signup.png` });
   await p.click('#ago'); await p.waitForTimeout(1500);

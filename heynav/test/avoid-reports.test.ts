@@ -48,6 +48,15 @@ describe('Valhalla routes', () => {
     expect(rs!.every((r) => r.areas.length === 0)).toBe(true);
     vi.unstubAllGlobals();
   });
+  it('each avoid option reaches the router as its own parameter (and nothing when off)', async () => {
+    const bodies: { costing_options: { auto: Record<string, unknown> } }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ trip: hebron.trip })); }));
+    await valhallaRoutes([34.78, 32.08], [34.9, 32.2], 'he', { tolls: false, areas: false, highways: true, unpaved: true }, 'ua', null, 'https://valhalla.test/route');
+    await valhallaRoutes([34.78, 32.08], [34.9, 32.2], 'he', { tolls: false, areas: false }, 'ua', null, 'https://valhalla.test/route');
+    expect(bodies[0]!.costing_options.auto).toMatchObject({ use_highways: 0, exclude_unpaved: true, use_tolls: 0.5 });
+    expect(bodies[1]!.costing_options.auto).toEqual({ use_tolls: 0.5 });
+    vi.unstubAllGlobals();
+  });
 });
 
 /** Minimal in-memory KV. */

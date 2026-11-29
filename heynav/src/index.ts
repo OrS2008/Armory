@@ -210,7 +210,10 @@ async function route(req: Request, env: Env, url: URL, lang: Lang) {
     if ('error' in osrm) return json({ ok: false, error: osrm.error }, osrm.status);
     routes = osrm.routes.map((r) => ({ ...r, areas: areasOnRoute(r.geometry, via ? [from, via, to] : [from, to]) }));
   }
-  return await finish(env, routes, router, o, depart, arriveBy);
+  // the avoid options only work through Valhalla: when it failed, say which ones were not applied
+  const asked = (['tolls', 'areas', 'highways', 'unpaved'] as const).filter((k) => o[k]);
+  const ignored = router === 'valhalla' ? [] : [...asked, ...(xp.length ? ['points'] : [])];
+  return await finish(env, routes, router, o, depart, arriveBy, ignored);
 }
 
 async function osrmRoutes(env: Env, from: [number, number], to: [number, number], lang: Lang, b: number | null, via: [number, number] | null = null): Promise<{ routes: RouteOut[] } | { error: string; status: number }> {
@@ -229,7 +232,7 @@ async function osrmRoutes(env: Env, from: [number, number], to: [number, number]
 }
 
 /** Times every candidate with traffic (when available), then ranks fastest / shortest. */
-async function finish(env: Env, routes: RouteOut[], router: string, o: object, depart: number | null = null, arriveBy: number | null = null) {
+async function finish(env: Env, routes: RouteOut[], router: string, o: object, depart: number | null = null, arriveBy: number | null = null, ignored: string[] = []) {
   const key = env.TOMTOM_KEY;
   const later = depart != null || arriveBy != null;
   if (key) {
@@ -250,7 +253,7 @@ async function finish(env: Env, routes: RouteOut[], router: string, o: object, d
   // what Highway 6 costs on each route that uses it
   for (const r of routes) { const c = road6Cost(r.geometry); if (c) r.road6 = c; }
   const { best, shortest } = rank(routes);
-  return json({ ok: true, routes, best, shortest, router, avoid: o, traffic: routes.some((x) => !!x.traffic), route: routes[best], depart, arrive: arriveBy });
+  return json({ ok: true, routes, best, shortest, router, avoid: o, ...(ignored.length ? { ignored } : {}), traffic: routes.some((x) => !!x.traffic), route: routes[best], depart, arrive: arriveBy });
 }
 
 /**
@@ -304,7 +307,8 @@ async function near(req: Request, env: Env, url: URL, lang: Lang) {
   if (!CATS.includes(cat) || !at) return json({ ok: false, error: 'bad_query' }, 400);
   if (await limited(env, req, 'n')) return json({ ok: false, error: 'rate_limited' }, 429);
   const r = await nearby(cat, at, lang, UA, env.TOMTOM_KEY, env.SEARCH_BASE ? env.SEARCH_BASE.replace(/api\/?$/, '') : undefined, env.TOMTOM_BASE);
-  return json({ ok: true, ...r }, 200, 'private, max-age=120');
+  if (r.failed) return json({ ok: false, error: 'upstream' }, 502);
+  return json({ ok: true, places: r.places, source: r.source }, 200, 'private, max-age=120');
 }
 
 /** Share my drive: create (POST /api/trip), update (POST /api/trip/update), read (GET /api/trip?id=). */

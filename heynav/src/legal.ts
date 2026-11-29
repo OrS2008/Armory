@@ -4,7 +4,7 @@
  */
 import type { Lang } from './i18n';
 
-export const LEGAL_UPDATED = '2026-11-30';
+export const LEGAL_UPDATED = '2026-11-29';
 const CONTACT = 'HeyNav.app@gmail.com';
 
 type Doc = { title: string; intro: string; sections: [string, string[]][] };
@@ -24,30 +24,30 @@ const PRIVACY: Record<Lang, Doc> = {
         'אם את/ה מחובר/ת, דיווח מוסיף נקודה לחשבון. לא נשמר בחשבון איפה ומתי דיווחת.',
       ]],
       ['3. חשבון (לא חובה)', [
-        'אפשר להשתמש בכל האפליקציה בלי חשבון. אם נרשמת, נשמרים: כתובת המייל, הסיסמה כטביעה מוצפנת בלבד (לא הסיסמה עצמה), כינוי, אווטאר, נקודות, ובית, עבודה ומועדפים שבחרת לשמור.',
+        'אפשר להשתמש בכל האפליקציה בלי חשבון. אם נרשמת, נשמרים: כתובת המייל, הסיסמה רק כטביעה חד-כיוונית (hash עם מלח ייחודי, לא הסיסמה עצמה), כינוי, אווטאר, נקודות, ובית, עבודה ומועדפים שבחרת לשמור.',
         'המידע נשמר עד שתמחק/י את החשבון. המחיקה נעשית באפליקציה (פרופיל ← מחיקת החשבון) ומוחקת את כל המידע הזה מיד.',
         'המייל משמש רק לשליחת קוד אישור וקוד לאיפוס סיסמה. לא נשלח דיוור או פרסום.',
       ]],
       ['4. שיתוף נסיעה', ['כששיתפת נסיעה, המיקום העדכני והיעד נשמרים כדי שמי שקיבל את הקישור יראה אותם. השיתוף נמחק 30 דקות אחרי סוף הנסיעה, ולכל היותר אחרי 4 שעות.']],
       ['5. מידע טכני', [
-        'כתובת ה-IP משמשת להגבלת עומס ולמניעת ניצול לרעה (למשל הצפת מיילים). במוני ההגבלה היא נשמרת רק כטביעה מוצפנת, לכל היותר 24 שעות.',
+        'כתובת ה-IP משמשת להגבלת עומס ולמניעת ניצול לרעה (למשל הצפת מיילים). במוני ההגבלה היא נשמרת רק כטביעה חד-כיוונית (hash), לכל היותר 24 שעות.',
         'השרתים פועלים ב-Cloudflare, ששומרת יומני שרת לפי המדיניות שלה. היומנים שלנו לא כוללים סיסמאות או קודים.',
       ]],
       ['6. מה נשמר רק במכשיר', ['העדפות, יעדים אחרונים, ומועדפים (כשאין חשבון) נשמרים בדפדפן או באפליקציה בטלפון בלבד, ולא נשלחים אלינו.']],
       ['7. הרשאות באנדרואיד', [
         'מיקום: לניווט.',
-        'מיקרופון: לחיפוש בקול. זיהוי הדיבור נעשה על ידי שירות הדיבור של הטלפון או הדפדפן (לרוב של Google). HeyNav לא מקליטה ולא שומרת הקלטות.',
+        'מיקרופון: לחיפוש בקול, רק כשלוחצים על כפתור המיקרופון. זיהוי הדיבור נעשה על ידי שירות הדיבור של הטלפון או הדפדפן (לרוב של Google, ובחלק מהדפדפנים הקול נשלח לשירות שלהם). HeyNav מקבלת רק את הטקסט, לא מקליטה ולא שומרת הקלטות. אותו דבר חל גם בדפדפן.',
         'גישה להתראות (רק אם הפעלת): כדי להציג על מסך הניווט מאיזו אפליקציה הגיעה הודעה וממי. המידע מוצג בטלפון בלבד ולא נשלח לשום שרת.',
       ]],
       ['8. עוגיות ומעקב', ['יש עוגייה אחת בלבד: עוגיית החיבור לחשבון, למי שמחובר. אין פרסומות, אין עוגיות פרסום, ואין כלי מעקב או אנליטיקס.']],
       ['9. ספקים חיצוניים', [
-        'כדי לחשב מסלולים, לחפש ולהציג מפה, השרת שלנו שולח לספקים את הנקודות הנדרשות בלבד, בלי שם ובלי מייל: OSRM ו-Valhalla (מסלולים), Photon ו-Nominatim (חיפוש), Overpass (תחנות דלק), TomTom (תנועה, נתיבים, מגבלות מהירות, כתובות ומקומות).',
+        'כדי לחשב מסלולים, לחפש ולהציג מפה, השרת שלנו שולח לספקים את הנקודות הנדרשות בלבד, בלי שם ובלי מייל: OSRM ו-Valhalla (מסלולים), Photon ו-Nominatim (חיפוש), Overpass (תחנות דלק ורמזורים, לפי אזור של כ-5 ק"מ ולא לפי המיקום המדויק), TomTom (תנועה, נתיבים, מגבלות מהירות, כתובות ומקומות).',
         'אריחי המפה נטענים ישירות מהדפדפן מ-OpenFreeMap, ולכן הם רואים את כתובת ה-IP שלך.',
         'מיילים נשלחים דרך Gmail של Google, שמקבלת את כתובת המייל ואת הקוד.',
         'השרתים והספקים נמצאים גם מחוץ לישראל.',
         'אנחנו לא מוכרים מידע ולא מעבירים אותו למפרסמים.',
       ]],
-      ['10. אבטחה', ['סיסמאות וקודים נשמרים רק כטביעה מוצפנת; החיבור מוצפן (HTTPS); החיבור לחשבון נעשה בעוגייה שאי אפשר לקרוא מקוד בדף; ניסיונות חוזרים נחסמים. אין מערכת חסינה לחלוטין, ואם יתגלה אירוע אבטחה שנוגע לך, נודיע לך.']],
+      ['10. אבטחה', ['סיסמאות וקודים נשמרים רק כטביעה חד-כיוונית (hash); החיבור מוצפן (HTTPS); החיבור לחשבון נעשה בעוגייה שאי אפשר לקרוא מקוד בדף; ניסיונות חוזרים נחסמים. אין מערכת חסינה לחלוטין, ואם יתגלה אירוע אבטחה שנוגע לך, נודיע לך.']],
       ['11. הזכויות שלך', ['לפי חוק הגנת הפרטיות, את/ה יכול/ה לעיין במידע שנשמר עליך, לבקש לתקן אותו או למחוק אותו. את רוב זה אפשר לעשות בעצמך בפרופיל. לכל בקשה אחרת: ' + CONTACT + '.']],
       ['12. גיל', ['החשבון מיועד לבני 16 ומעלה.']],
       ['13. שינויים', ['אם המדיניות תשתנה, נעדכן כאן את התאריך. שינוי מהותי יוצג גם באפליקציה.']],
@@ -67,30 +67,30 @@ const PRIVACY: Record<Lang, Doc> = {
         'If you are signed in, a report adds a point to your account. Where and when you reported is not kept with the account.',
       ]],
       ['3. Account (optional)', [
-        'The whole app works without an account. If you sign up we keep: your email, your password only as an encrypted hash (never the password), nickname, avatar, points, and the home, work and favourites you choose to save.',
+        'The whole app works without an account. If you sign up we keep: your email, your password only as a one-way salted hash (never the password), nickname, avatar, points, and the home, work and favourites you choose to save.',
         'This is kept until you delete the account, in the app (Profile → Delete account), which deletes all of it at once.',
         'Your email is used only to send a confirmation code and password reset codes. No newsletters or ads.',
       ]],
       ['4. Sharing a drive', ['When you share a drive, your current position and destination are kept so people with the link can see them. The share is deleted 30 minutes after the drive ends, and after 4 hours at most.']],
       ['5. Technical information', [
-        'Your IP address is used to limit load and prevent abuse (such as email flooding). In the rate counters it is kept only as an encrypted hash, for 24 hours at most.',
+        'Your IP address is used to limit load and prevent abuse (such as email flooding). In the rate counters it is kept only as a one-way hash, for 24 hours at most.',
         'The servers run on Cloudflare, which keeps server logs under its own policy. Our logs contain no passwords or codes.',
       ]],
       ['6. Kept only on your device', ['Preferences, recent destinations, and favourites (without an account) are stored in the browser or app on your phone only and are not sent to us.']],
       ['7. Android permissions', [
         'Location: for navigation.',
-        'Microphone: for voice search. Speech is recognised by the phone\'s or browser\'s speech service (usually Google\'s). HeyNav does not record or keep audio.',
+        'Microphone: for voice search, only when you tap the microphone button. Speech is recognised by the phone\'s or browser\'s speech service (usually Google\'s; some browsers send the audio to their own service). HeyNav receives only the text and does not record or keep audio. The same applies in the browser.',
         'Notification access (only if you turn it on): to show on the navigation screen which app a message came from and who sent it. This is shown on the phone only and never sent to any server.',
       ]],
       ['8. Cookies and tracking', ['There is a single cookie: the account sign-in cookie, for signed-in users. No ads, no advertising cookies, no tracking or analytics tools.']],
       ['9. Outside services', [
-        'To plan routes, search and draw the map, our server sends providers only the points needed, never a name or email: OSRM and Valhalla (routing), Photon and Nominatim (search), Overpass (fuel stations), TomTom (traffic, lanes, speed limits, addresses and places).',
+        'To plan routes, search and draw the map, our server sends providers only the points needed, never a name or email: OSRM and Valhalla (routing), Photon and Nominatim (search), Overpass (fuel stations and traffic lights, by an area of about 5 km, not your exact position), TomTom (traffic, lanes, speed limits, addresses and places).',
         'Map tiles are loaded by your browser directly from OpenFreeMap, which therefore sees your IP address.',
         'Emails are sent through Google\'s Gmail, which receives the email address and the code.',
         'Servers and providers are also located outside Israel.',
         'We do not sell information or pass it to advertisers.',
       ]],
-      ['10. Security', ['Passwords and codes are stored only as encrypted hashes; connections are encrypted (HTTPS); sign-in uses a cookie that page scripts cannot read; repeated attempts are blocked. No system is perfectly secure; if a security incident affects you, we will tell you.']],
+      ['10. Security', ['Passwords and codes are stored only as one-way hashes; connections are encrypted (HTTPS); sign-in uses a cookie that page scripts cannot read; repeated attempts are blocked. No system is perfectly secure; if a security incident affects you, we will tell you.']],
       ['11. Your rights', ['Under Israel\'s Privacy Protection Law you may see the information kept about you, ask to correct it or delete it. Most of this you can do yourself in your profile. For anything else: ' + CONTACT + '.']],
       ['12. Age', ['Accounts are for people aged 16 and over.']],
       ['13. Changes', ['If this policy changes, the date here is updated. A material change is also shown in the app.']],

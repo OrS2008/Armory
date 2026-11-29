@@ -160,7 +160,7 @@ export async function resendCode(kv: KVNamespace, mail: Mailer, who: unknown, ki
   return (await mail(u.email, code, kind)) ? done : { error: 'mail_failed' as const };
 }
 
-/** A new password with the code from the email (signs in; other sessions stay until they expire). */
+/** A new password with the code from the email: signs in here and signs out every other device. */
 export async function resetPassword(kv: KVNamespace, who: unknown, code: unknown, pw: unknown, now = Date.now()) {
   if (!checkPassword(pw)) return { error: 'bad_password' as const };
   if (weakPassword(pw, typeof who === 'string' ? who : '')) return { error: 'weak_password' as const };

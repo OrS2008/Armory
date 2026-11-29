@@ -162,6 +162,20 @@ describe('server: traffic and cameras', () => {
     expect(d.best).toBe(1);
     expect(d.shortest).toBe(0);
   });
+  it('when the router for avoid options fails, the answer says which options were not applied', async () => {
+    const osrm = fixture('tlv-jlm');
+    vi.stubGlobal('fetch', vi.fn(async (u: URL | string) => {
+      const s = String(u);
+      if (s.includes('valhalla')) return new Response('down', { status: 503 });
+      return new Response(JSON.stringify(osrm));
+    }));
+    const d = await (await get('/api/route?from=34.7818,32.0853&to=35.2137,31.7683&avoid=highways,unpaved', { ROUTER_BASE: 'https://router.test/', VALHALLA_BASE: 'https://valhalla.test/route' })).json() as { ok: boolean; router: string; ignored?: string[] };
+    expect(d.ok).toBe(true);
+    expect(d.router).toBe('osrm');
+    expect(d.ignored).toEqual(['highways', 'unpaved']);
+    const plain = await (await get('/api/route?from=34.7818,32.0853&to=35.2137,31.7683', { ROUTER_BASE: 'https://router.test/' })).json() as { ignored?: string[] };
+    expect(plain.ignored).toBeUndefined();
+  });
   it('proxies traffic tiles and incidents without ever sending the key to the browser', async () => {
     vi.stubGlobal('fetch', vi.fn(async (u: string | URL) => {
       const s = String(u);
