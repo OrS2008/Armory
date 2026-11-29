@@ -210,6 +210,12 @@ body.nav #speedo{bottom:calc(96px + env(safe-area-inset-bottom))}
 .sheet .x{position:absolute;inset-inline-end:var(--s3);top:var(--s3);width:40px;height:40px;border-radius:50%;border:0;background:var(--card);box-shadow:var(--sh-1);font-size:16px;color:var(--muted)}
 #veil{position:fixed;inset:0;z-index:24;background:rgba(15,23,42,.22)}
 .kicker.sect{margin:var(--s3) var(--s2) calc(-1 * var(--s1))}
+.acctform{display:grid;gap:var(--s3)}
+.acctform label{display:grid;gap:var(--s1);font-size:var(--t-sm);color:var(--muted);font-weight:600}
+.acctform input{min-height:52px;padding:0 var(--s4);border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);color:var(--fg);font:500 var(--t-md) var(--font)}
+.acctform input:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
+.aerr{color:var(--bad);font-size:var(--t-sm);font-weight:600}
+.opt.acct .btn{min-height:42px;padding:0 var(--s4)}
 .group{background:var(--card);border-radius:var(--r);box-shadow:var(--sh-1);padding:0 var(--s4)}
 .opt{display:flex;gap:var(--s3);align-items:center;justify-content:space-between;padding:var(--s3) 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .group>.opt:last-child,.group>.opt:has(+ .poileg:last-child){border-bottom:0}
@@ -708,7 +714,7 @@ $('#pfavs').onclick=()=>openFavs();
 function openFavs(){const box=$('#favlist');box.textContent='';const favs=store.get('hn_favs',[]),rec=store.get('hn_recent',[]);
   const row=(p,ic,rm)=>{const r=document.createElement('button');r.type='button';const i=document.createElement('span');i.className='ic';i.textContent=ic;
     const t=document.createElement('span');t.className='tx';t.textContent=p.name;const d=document.createElement('span');d.className='d';
-    if(rm){d.textContent='✕';d.onclick=(e)=>{e.stopPropagation();store.set('hn_favs',store.get('hn_favs',[]).filter(x=>favKey(x)!==favKey(p)));openFavs();chips();};}
+    if(rm){d.textContent='✕';d.onclick=(e)=>{e.stopPropagation();store.set('hn_favs',store.get('hn_favs',[]).filter(x=>favKey(x)!==favKey(p)));openFavs();chips();pushData();};}
     r.append(i,t,d);if(p.detail){const sub=document.createElement('span');sub.className='sub';sub.textContent=p.detail;r.appendChild(sub);}
     r.onclick=()=>{closeSheets();choose(p);};box.appendChild(r);};
   favs.forEach(p=>row(p,'★',true));
@@ -820,15 +826,15 @@ $('#reverse').onclick=()=>{if(!dest||!fix)return;const here=fix.manual?{name:fix
 function cancelRoute(){endShare();when=null;jams=[];show('#bjam',false);ttSegs=[];limSegs=[];limUntil=0;roadLim=null;show('#openpark',false);stopSim();setStop(null);clearFuel();route=null;routes=null;trk=null;camW=null;camHits=[];routeData=null;remainData=null;drawRoute();drawAlts();clearIncidents();setTimeout(drawJams,0);show('#bcam',false);if(destMarker){destMarker.remove();destMarker=null;}releaseWake();
   hush();limitNow=null;showLim();show('#alertchip',false);setMode('browse');follow=true;if(fix){map.easeTo({center:fix.pos,zoom:16,pitch:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0},duration:800});setCar(fix.pos,0,false);}}
 $('#cancel').onclick=cancelRoute;
-$('#sethome').onclick=()=>{if(dest){store.set('hn_home',{...dest,name:dest.name});chips();toast(L.saved+' · '+L.home);}};
+$('#sethome').onclick=()=>{if(dest){store.set('hn_home',{...dest,name:dest.name});chips();toast(L.saved+' · '+L.home);}pushData();};
 // favourites: any place, one tap to save or remove
 const favKey=(p)=>p.lon.toFixed(4)+','+p.lat.toFixed(4);
 const isFav=(p)=>store.get('hn_favs',[]).some(x=>favKey(x)===favKey(p));
 function favBtn(){$('#pfav').setAttribute('aria-pressed',String(!!dest&&isFav(dest)));}
 $('#pfav').onclick=()=>{if(!dest)return;let f=store.get('hn_favs',[]);
   if(isFav(dest)){f=f.filter(x=>favKey(x)!==favKey(dest));toast(L.fav_removed);}else{f.unshift({name:dest.name,detail:dest.detail||'',lon:dest.lon,lat:dest.lat});f=f.slice(0,12);toast(L.fav_added);}
-  store.set('hn_favs',f);favBtn();chips();};
-$('#setwork').onclick=()=>{if(dest){store.set('hn_work',{...dest});chips();toast(L.saved+' · '+L.work);}};
+  store.set('hn_favs',f);favBtn();chips();pushData();};
+$('#setwork').onclick=()=>{if(dest){store.set('hn_work',{...dest});chips();toast(L.saved+' · '+L.work);}pushData();};
 
 // ---------- voice
 let voice=null;
@@ -968,6 +974,25 @@ map.on('click','cams-dot',(e)=>{const f=e.features&&e.features[0];if(!f)return;c
 
 // ---------- sheets
 function openSheet(id){$('#veil').hidden=false;$(id).hidden=false;}
+// ---------- account (optional): username + password; keeps home, work and favourites on every device
+let me=null,syncT=null;
+function acctUi(){$('#acctname').textContent=me?F(L.acct_hello,me.name):L.acct_out;$('#acctsub').textContent=me?F(L.acct_points,me.points):L.acct_out_sub;$('#acctbtn').textContent=me?L.sign_out:L.sign_in;}
+function localData(){return{home:store.get('hn_home',null),work:store.get('hn_work',null),favs:store.get('hn_favs',[])};}
+async function acctPost(path,body){const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'x-hn':'1','content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({ok:false,error:'net'}));if(!r.ok||!d.ok){const e=new Error(d.error||'net');throw e;}return d;}
+/** After signing in: what the account has wins; places only on this device are added to it. */
+function mergeIn(d){const loc=localData();const key=(p)=>p.lon.toFixed(5)+','+p.lat.toFixed(5);
+  const favs=[...(d.favs||[])];for(const f of loc.favs)if(!favs.some(x=>key(x)===key(f)))favs.push(f);
+  const out={home:d.home||loc.home,work:d.work||loc.work,favs};
+  store.set('hn_home',out.home);store.set('hn_work',out.work);store.set('hn_favs',out.favs);if(typeof chips==='function')chips();return out;}
+function pushData(){if(!me)return;clearTimeout(syncT);syncT=setTimeout(()=>{acctPost('/api/me/data',{data:localData()}).catch(()=>{});},800);}
+async function signedIn(u){me=u;const out=mergeIn(u.data||{});acctUi();if(JSON.stringify(out)!==JSON.stringify(u.data||{}))pushData();}
+fetch('/api/me',{headers:{'x-hn':'1'},credentials:'same-origin'}).then(r=>r.json()).then(d=>{if(d&&d.ok&&d.user)signedIn(d.user);}).catch(()=>{});
+$('#acctbtn').onclick=async()=>{if(me){try{await acctPost('/api/auth/logout',{});}catch(e){}me=null;acctUi();return;}$('#aerr').hidden=true;$('#setsheet').hidden=true;openSheet('#acctsheet');setTimeout(()=>$('#au').focus(),50);};
+async function acctGo(kind){const name=$('#au').value.trim(),password=$('#ap').value;const e=$('#aerr');e.hidden=true;
+  try{const d=await acctPost('/api/auth/'+kind,{name,password});$('#ap').value='';await signedIn(d.user);closeSheets();toast(F(L.acct_hello,d.user.name));}
+  catch(err){e.textContent=L['acct_err_'+err.message]||L.acct_err_net;e.hidden=false;}}
+$('#acctform').onsubmit=(ev)=>{ev.preventDefault();acctGo('login');};
+$('#areg').onclick=()=>{$('#ap').setAttribute('autocomplete','new-password');acctGo('register');};
 function closeSheets(){$('#veil').hidden=true;document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);}
 $('#veil').onclick=closeSheets;
 window.__hnBack=()=>{if(!$('#veil').hidden){closeSheets();return true;}return false;};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
@@ -1000,7 +1025,7 @@ async function apiPost(path,body){if(APK&&window.HNAndroid){const d=JSON.parse(H
   const r=await fetch(path,{method:'POST',headers:{'x-hn':'1','content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({ok:false}));if(!r.ok||!d.ok)throw new Error(d.error||'error');return d;}
 $('#openrep').onclick=()=>{if(!fix){toast(L.need_fix,true);return;}openSheet('#repsheet');};
 document.querySelectorAll('[data-rep]').forEach(b=>b.onclick=async()=>{closeSheets();const h=lastProg?lastProg.bearing:(fix&&fix.heading);
-  try{const d=await apiPost('/api/report',{kind:b.dataset.rep,lon:fix.pos[0],lat:fix.pos[1],h:h==null?null:Math.round(h)});toast(L.rep_thanks);repAsked.add(d.report.id);repSaid.add(d.report.id);loadReports(true);}
+  try{const d=await apiPost('/api/report',{kind:b.dataset.rep,lon:fix.pos[0],lat:fix.pos[1],h:h==null?null:Math.round(h)});toast(d.points!=null?F(L.rep_points,d.points):L.rep_thanks);if(d.points!=null&&me){me.points=d.points;acctUi();}repAsked.add(d.report.id);repSaid.add(d.report.id);loadReports(true);}
   catch(e){toast(L.rep_failed,true);}});
 const ago=(t)=>{const m=Math.round((Date.now()-t)/60000);return m<1?L.rep_now:F(L.rep_age,m);};
 function drawReports(){const keep=new Set(reps.map(r=>r.id));
@@ -1376,6 +1401,17 @@ export function appPage(lang: Lang, origin: string) {
 </div>
 <div id="speedo" hidden aria-live="off"><svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="spdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a9d8f"/><stop offset="1" stop-color="#4f8fb3"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="50"/><circle class="arc" id="spdarc" cx="60" cy="60" r="50"/></svg><b id="spd">0</b><span>${t.kmh}</span><span class="lim" id="lim" role="img" aria-label="${t.speed_limit}" hidden></span></div>
 <div id="veil" hidden></div>
+<section id="acctsheet" class="sheet" hidden role="dialog" aria-label="${t.account}">
+  <h2>${t.account}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
+  <form id="acctform" class="acctform" autocomplete="on">
+    <label>${t.username}<input id="au" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20" required></label>
+    <label>${t.password}<input id="ap" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <div class="aerr" id="aerr" role="alert" hidden></div>
+    <button class="btn primary big" type="submit" id="alogin">${t.sign_in}</button>
+    <button class="btn outline" type="button" id="areg">${t.sign_up}</button>
+    <div class="small">${t.acct_rules}</div>
+  </form>
+</section>
 <section id="repsheet" class="sheet" hidden role="dialog" aria-label="${t.report_title}">
   <h2>${t.report_title}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
   <div class="repgrid">
@@ -1392,6 +1428,8 @@ export function appPage(lang: Lang, origin: string) {
 </section>
 <section id="setsheet" class="sheet" hidden role="dialog" aria-label="${t.settings}">
   <h2>${t.settings}</h2><button class="x" type="button" data-close aria-label="${t.close}">✕</button>
+  <div class="kicker sect">${t.account}</div>
+  <div class="group"><div class="opt acct"><div><b id="acctname">${t.acct_out}</b><small id="acctsub">${t.acct_out_sub}</small></div><button class="btn soft" type="button" id="acctbtn">${t.sign_in}</button></div></div>
   <div class="kicker sect">${t.route_opts}</div>
   <div class="group">
   <div class="opt"><div><b>${t.avoid_tolls}</b><small>${t.avoid_tolls_sub}</small></div><button class="tog" type="button" role="switch" id="o-tolls" aria-checked="false" aria-label="${t.avoid_tolls}"></button></div>

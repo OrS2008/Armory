@@ -18,6 +18,7 @@ import { incidents, timeRoute, trafficTile } from './traffic';
 import { fuelOnRoute, fuelTomTom } from './fuel';
 import { placeInfo, placePhoto } from './place';
 import { geocodeAddress, hasHouseNumber } from './geocode';
+import { addPoints, cleanData, login, logout, me, register, saveData, sessionCookie } from './accounts';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
 import { KINDS, addReport, listReports, vote, type Kind } from './reports';
@@ -408,6 +409,32 @@ async function photo(req: Request, env: Env, url: URL) {
 }
 
 // ---------------------------------------------------------------- driver reports
+/** Optional accounts: username and password only (see accounts.ts). */
+async function account(req: Request, env: Env, url: URL, p: string) {
+  const kv = env.REPORTS;
+  if (!kv) return json({ ok: false, error: 'unavailable' }, 503);
+  const secure = url.protocol === 'https:';
+  const withCookie = (r: Response, token: string | null) => { r.headers.append('set-cookie', sessionCookie(token, secure)); return r; };
+  if (p === '/api/me') return json({ ok: true, user: await me(kv, req) });
+  if (req.headers.get('origin') !== url.origin) return json({ ok: false, error: 'forbidden' }, 403);
+  if (await limited(env, req, 'a')) return json({ ok: false, error: 'rate_limited' }, 429);
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (p === '/api/auth/logout') { await logout(kv, req); return withCookie(json({ ok: true }), null); }
+  if (!body || JSON.stringify(body).length > 20000) return json({ ok: false, error: 'bad_body' }, 400);
+  if (p === '/api/auth/register' || p === '/api/auth/login') {
+    const r = p === '/api/auth/register' ? await register(kv, body.name, body.password) : await login(kv, body.name, body.password);
+    if ('error' in r) return json({ ok: false, error: r.error }, r.error === 'taken' ? 409 : r.error === 'locked' ? 429 : 400);
+    return withCookie(json({ ok: true, user: r.user }), r.token);
+  }
+  if (p === '/api/me/data') {
+    const d = cleanData(body.data);
+    if (!d) return json({ ok: false, error: 'bad_body' }, 400);
+    const u = await saveData(kv, req, d);
+    return u ? json({ ok: true, user: u }) : json({ ok: false, error: 'signed_out' }, 401);
+  }
+  return json({ ok: false, error: 'not_found' }, 404);
+}
+
 async function reports(req: Request, env: Env, url: URL, p: string) {
   const kv = env.REPORTS;
   if (!kv) return json({ ok: false, error: 'no_reports' }, 404);
@@ -436,7 +463,8 @@ async function reports(req: Request, env: Env, url: URL, p: string) {
     if (!KINDS.includes(kind)) return json({ ok: false, error: 'bad_kind' }, 400);
     const h = body.h == null ? null : Number(body.h);
     const r = await addReport(kv, kind, lon, lat, h != null && Number.isFinite(h) ? ((h % 360) + 360) % 360 : null);
-    return json({ ok: true, report: r });
+    const points = await addPoints(kv, req, 1).catch(() => null); // signed-in drivers collect points
+    return json({ ok: true, report: r, points });
   }
   if (p === '/api/report/vote') {
     const id = String(body.id ?? '');
@@ -501,7 +529,7 @@ export default {
     const lang = pickLang(req, url);
     try {
       const p = url.pathname;
-      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update'].includes(p);
+      const isReportWrite = req.method === 'POST' && ['/api/report', '/api/report/vote', '/api/price', '/api/limits', '/api/trip', '/api/trip/update', '/api/auth/register', '/api/auth/login', '/api/auth/logout', '/api/me/data'].includes(p);
       if (req.method !== 'GET' && req.method !== 'HEAD' && !isReportWrite) return json({ ok: false, error: 'method' }, 405);
       if (p === '/') return page(appPage(lang, url.origin));
       if (p === '/icon.svg') return new Response(iconSvg(), { headers: { ...BASE_HEADERS, 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
@@ -530,6 +558,7 @@ export default {
         if (p === '/api/limits' && req.method === 'POST') return await limits(req, env);
         if (p === '/api/near') return await near(req, env, url, lang);
         if (p === '/api/trip' || p === '/api/trip/update') return await trip(req, env, url, p);
+        if (p === '/api/me' || p.startsWith('/api/auth/') || p === '/api/me/data') return await account(req, env, url, p);
       }
       return json({ ok: false, error: 'not_found' }, 404);
     } catch (e) {
