@@ -14,7 +14,7 @@ function webview() {
   try { Object.defineProperty(navigator, 'share', { value: undefined }); } catch (e) {}
   window.__said = []; window.__stops = 0;
   window.__listen = []; window.__locset = 0;
-  window.HNAndroid = { say: (t, l) => window.__said.push([t, l]), stop: () => { window.__stops++; }, listen: (l) => window.__listen.push(l), openLocationSettings: () => { window.__locset++; }, fixLocation: () => { window.__fix = (window.__fix || 0) + 1; } };
+  window.HNAndroid = { say: (t, l) => window.__said.push([t, l]), stop: () => { window.__stops++; }, listen: (l) => window.__listen.push(l), openLocationSettings: () => { window.__locset++; }, fixLocation: () => { window.__fix = (window.__fix || 0) + 1; }, notesAllowed: () => !!window.__notesOn, openNotesSettings: () => { window.__notesOpened = 1; } };
   // the test can switch the phone's location off
   const real = navigator.geolocation.watchPosition.bind(navigator.geolocation);
   navigator.geolocation.watchPosition = (ok, err, o) => window.__gpsOff ? (setTimeout(() => err({ code: 2, message: 'off' }), 50), 1) : real(ok, err, o);
@@ -96,6 +96,19 @@ async function phone(br, locale, label) {
   await p.click('#mute'); await p.click('[data-vm="full"]');
   ok('all: speaker icon, settings agree', (await p.textContent('#mute')) === '🔊' && (await p.evaluate(() => window.__hn.state().opts.chatty)) === 'full');
   ok('voice menu works without Web Speech', !errs.length, errs.join(' | '));
+  // notifications from other apps: switched on in the settings (Android asks for notification access)
+  await p.click('#openset');
+  ok('settings offer notifications from other apps', !(await p.locator('#notesrow').isHidden()));
+  await p.click('#o-notes');
+  ok('…switching it on opens Android\'s notification access', (await p.evaluate(() => window.__notesOpened)) === 1);
+  await p.evaluate(() => { window.__notesOn = true; window.__hnResume(); });
+  await p.click('#openset').catch(() => {});
+  ok('…and shows on once allowed', (await p.getAttribute('#o-notes', 'aria-checked')) === 'true');
+  await p.evaluate(() => window.__hnBack());
+  await p.evaluate(() => window.__hnNote('com.whatsapp', 'WhatsApp', 'Moshe'));
+  const note = await p.evaluate(() => { const n = document.querySelector('#note'), b = document.querySelector('#banner').getBoundingClientRect(); return { shown: !n.hidden, text: n.textContent, below: n.getBoundingClientRect().top >= b.bottom }; });
+  ok('a WhatsApp notification shows which app and from whom, under the banner', note.shown && /WhatsApp/.test(note.text) && /Moshe/.test(note.text) && note.below, note.text);
+  await p.screenshot({ path: `${OUT}/android-note.png` });
 
   // report while driving (only against a local server: on the live site it would show to real drivers)
   if (/127\.0\.0\.1|localhost/.test(B)) {

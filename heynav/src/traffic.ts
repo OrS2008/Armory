@@ -21,14 +21,16 @@ export interface Lane { d: string[]; ok: boolean }
 export interface LaneSection { at: LonLat; lanes: Lane[] }
 /** A stretch with one posted limit: start lon/lat, end lon/lat, km/h (same shape as limits.ts). */
 export type SpeedSeg = [number, number, number, number, number];
-export interface TrafficTime { seconds: number; delay: number; noTraffic: number; lanes: LaneSection[]; limits: SpeedSeg[] }
+/** A slow stretch on the route (from TomTom's traffic sections): where it starts and ends, how much it costs. */
+export interface Jam { a: LonLat; b: LonLat; delay: number; mag: number; kmh: number | null; cat: string }
+export interface TrafficTime { seconds: number; delay: number; noTraffic: number; lanes: LaneSection[]; limits: SpeedSeg[]; jams: Jam[] }
 
 const LANE_DIR: Record<string, string> = {
   STRAIGHT: 'straight', SLIGHT_RIGHT: 'slight-right', RIGHT: 'right', SHARP_RIGHT: 'sharp-right', RIGHT_U_TURN: 'uturn-right',
   SLIGHT_LEFT: 'slight-left', LEFT: 'left', SHARP_LEFT: 'sharp-left', LEFT_U_TURN: 'uturn',
 };
 
-interface TTSection { startPointIndex?: number; endPointIndex?: number; maxSpeedLimitInKmh?: number; sectionType?: string; lanes?: { directions?: string[]; follow?: string }[] }
+interface TTSection { startPointIndex?: number; endPointIndex?: number; maxSpeedLimitInKmh?: number; sectionType?: string; simpleCategory?: string; magnitudeOfDelay?: number; delayInSeconds?: number; effectiveSpeedInKmh?: number; lanes?: { directions?: string[]; follow?: string }[] }
 interface TTRoute {
   summary?: { travelTimeInSeconds?: number; trafficDelayInSeconds?: number; noTrafficTravelTimeInSeconds?: number };
   legs?: { points?: { latitude: number; longitude: number }[] }[];
@@ -49,6 +51,22 @@ export function laneSections(r: TTRoute): LaneSection[] {
     out.push({ at, lanes });
   }
   return out;
+}
+
+/** Jams on a TomTom route (sectionType=traffic): only ones that cost time, longest delay first. */
+export function jamSections(r: TTRoute): Jam[] {
+  const pts: LonLat[] = [];
+  for (const l of r.legs ?? []) for (const p of l.points ?? []) pts.push([p.longitude, p.latitude]);
+  const out: Jam[] = [];
+  for (const s of r.sections ?? []) {
+    if (s.sectionType !== 'TRAFFIC' || s.startPointIndex == null || s.endPointIndex == null) continue;
+    const a = pts[s.startPointIndex], b = pts[s.endPointIndex];
+    if (!a || !b) continue;
+    const delay = Math.round(s.delayInSeconds ?? 0);
+    if (delay < 30 && s.simpleCategory !== 'ROAD_CLOSURE') continue;
+    out.push({ a, b, delay, mag: s.magnitudeOfDelay ?? 0, kmh: s.effectiveSpeedInKmh ?? null, cat: (s.simpleCategory ?? 'JAM').toLowerCase() });
+  }
+  return out.slice(0, 30);
 }
 
 /** Posted speed limits from a TomTom route (sectionType=speedLimit), neighbours with the same limit merged. */
@@ -87,6 +105,7 @@ export async function timeRoute(key: string, line: LonLat[], base = API, departA
   u.searchParams.set('routeRepresentation', 'polyline');
   u.searchParams.append('sectionType', 'lanes');
   u.searchParams.append('sectionType', 'speedLimit');
+  u.searchParams.append('sectionType', 'traffic');
   u.searchParams.set('instructionsType', 'coded'); // lane sections come only with instructions
   // a later departure: typical traffic for that day and hour
   if (departAt && departAt > Date.now() + 60e3) u.searchParams.set('departAt', new Date(departAt).toISOString().replace(/\.\d{3}Z$/, 'Z'));
@@ -105,7 +124,7 @@ export async function timeRoute(key: string, line: LonLat[], base = API, departA
   const rt = d?.routes?.[0];
   const s = rt?.summary;
   if (!rt || !s || typeof s.travelTimeInSeconds !== 'number') return null;
-  return { seconds: s.travelTimeInSeconds, delay: s.trafficDelayInSeconds ?? 0, noTraffic: s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds, lanes: laneSections(rt), limits: speedSections(rt) };
+  return { seconds: s.travelTimeInSeconds, delay: s.trafficDelayInSeconds ?? 0, noTraffic: s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds, lanes: laneSections(rt), limits: speedSections(rt), jams: jamSections(rt) };
 }
 
 /** Traffic-flow tile (PNG, transparent), coloured by speed relative to free flow. */

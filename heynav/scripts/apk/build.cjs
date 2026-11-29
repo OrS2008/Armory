@@ -70,4 +70,8 @@ if (!fs.existsSync(ks)) run('keytool', ['-genkeypair', '-keystore', ks, '-alias'
 const apk = path.join(OUT, 'HeyNav.apk');
 run(path.join(BT, 'apksigner'), ['sign', '--ks', ks, '--ks-pass', 'pass:heynav-test', '--key-pass', 'pass:heynav-test', '--out', apk, path.join(B, 'app.aligned.apk')]);
 run(path.join(BT, 'apksigner'), ['verify', apk]);
+// publish it with the site: the app checks /api/app and offers the update (same signing key only)
+fs.mkdirSync(path.join(ROOT, 'public/app'), { recursive: true });
+fs.copyFileSync(apk, path.join(ROOT, 'public/app/HeyNav.apk'));
+fs.writeFileSync(path.join(ROOT, 'src/app-version.gen.ts'), `/** The Android app on the site (written by scripts/apk/build.cjs). */\nexport const APP_VERSION = { code: ${versionCode}, name: '1.0.${versionCode}' };\n`);
 console.log('\nAPK:', apk, (fs.statSync(apk).size / 1e6).toFixed(1) + ' MB');

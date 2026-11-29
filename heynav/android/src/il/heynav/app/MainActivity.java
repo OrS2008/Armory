@@ -26,7 +26,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
+import java.util.Scanner;
 
 /**
  * HeyNav for Android: the live site (always up to date, nothing heavy inside the app) in a
@@ -41,6 +45,7 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private volatile boolean ttsReady;
     private int utterance;
+    static volatile MainActivity current;
     private boolean askedGps, wentToSettings;
     static final int LISTEN = 7;
 
@@ -79,10 +84,44 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "HNAndroid");
+        current = this;
         tts = new TextToSpeech(this, status -> ttsReady = status == TextToSpeech.SUCCESS);
 
         if (!hasLocation()) askLocation();
         if (state != null) web.restoreState(state); else web.loadUrl(SITE);
+        checkUpdate();
+    }
+
+    /**
+     * The site carries the latest app build (/api/app). A newer one: offer it once per version; the
+     * phone's browser downloads it and Android installs it over this one (same signing key).
+     */
+    private void checkUpdate() {
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(SITE + "api/app").openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(8000);
+                InputStream in = c.getInputStream();
+                String body = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+                in.close();
+                JSONObject j = new JSONObject(body);
+                long latest = j.optLong("code", 0);
+                String url = j.optString("url", SITE + "app/HeyNav.apk");
+                long mine = Build.VERSION.SDK_INT >= 28 ? getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode()
+                    : getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                SharedPreferences p = getSharedPreferences("hn", MODE_PRIVATE);
+                if (latest <= mine || p.getLong("skipped", 0) == latest) return;
+                runOnUiThread(() -> {
+                    boolean he = !"en".equals(Locale.getDefault().getLanguage());
+                    new AlertDialog.Builder(this)
+                        .setTitle(he ? "יש גרסה חדשה של HeyNav" : "A new version of HeyNav")
+                        .setMessage(he ? "להוריד ולהתקין אותה עכשיו? (הטלפון יבקש לאשר התקנה)" : "Download and install it now? (The phone will ask you to confirm.)")
+                        .setPositiveButton(he ? "עדכן" : "Update", (d, w) -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { } })
+                        .setNegativeButton(he ? "לא עכשיו" : "Not now", (d, w) -> p.edit().putLong("skipped", latest).apply())
+                        .show();
+                });
+            } catch (Exception ignored) { }
+        }).start();
     }
 
     @Override
@@ -91,8 +130,10 @@ public class MainActivity extends Activity {
         if (wentToSettings) {
             // back from the location settings: let the page start the GPS again
             wentToSettings = false;
-            web.evaluateJavascript("window.__hnGpsRetry&&__hnGpsRetry()", null);
+            web.evaluateJavascript("window.__hnGpsRetry&&__hnGpsRetry();window.__hnResume&&__hnResume()", null);
         } else checkGps();
+        // the site may have a new version since the app was last in front: the page reloads itself (never mid-drive)
+        web.evaluateJavascript("window.__hn&&window.__hn.checkBuild&&window.__hn.checkBuild()", null);
     }
 
     /** Location switched off on the phone: offer to turn it on (once per launch). */
@@ -214,8 +255,19 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** A notification from another app (from Notes): shown on the HeyNav screen. */
+    void note(String pkg, String app, String title) {
+        runOnUiThread(() -> web.evaluateJavascript("window.__hnNote&&__hnNote(" + JSONObject.quote(pkg) + "," + JSONObject.quote(app) + "," + JSONObject.quote(title) + ")", null));
+    }
+
+    private boolean notesAllowed() {
+        String on = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return on != null && on.contains(getPackageName());
+    }
+
     @Override
     protected void onDestroy() {
+        if (current == this) current = null;
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
@@ -238,6 +290,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void listen(String lang) {
             runOnUiThread(() -> MainActivity.this.listen(lang));
+        }
+
+        @JavascriptInterface
+        public boolean notesAllowed() { return MainActivity.this.notesAllowed(); }
+
+        @JavascriptInterface
+        public void openNotesSettings() {
+            runOnUiThread(() -> {
+                wentToSettings = true;
+                try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); } catch (Exception e) { wentToSettings = false; }
+            });
         }
 
         @JavascriptInterface

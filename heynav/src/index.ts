@@ -10,7 +10,8 @@
 import { ASSETS } from './assets.gen';
 import { buildRoute, type OsrmRoute } from './guidance';
 import { pickLang, type Lang } from './i18n';
-import { appPage, iconSvg, manifest } from './page';
+import { BUILD, appPage, iconSvg, manifest } from './page';
+import { APP_VERSION } from './app-version.gen';
 import { FOREIGN, attachLanes, lonLat, nearFirst, preferReadable, placeFromNominatim, placeFromPhoton, rank, type NominatimHit, type PhotonFeature, type Place, type RouteOut } from './api';
 import { getCameras } from './cameras';
 import { incidents, timeRoute, trafficTile } from './traffic';
@@ -223,6 +224,7 @@ async function finish(env: Env, routes: RouteOut[], router: string, o: object, d
       routes[i]!.traffic = { seconds: Math.round(t.seconds), delay: Math.round(t.delay), live: !later && t.delay > 0 };
       attachLanes(routes[i]!, t.lanes);
       if (t.limits.length) routes[i]!.limits = t.limits;
+      if (t.jams.length) routes[i]!.jams = t.jams;
     });
   }
   // what Highway 6 costs on each route that uses it
@@ -497,6 +499,9 @@ export default {
       if (p === '/icon.svg') return new Response(iconSvg(), { headers: { ...BASE_HEADERS, 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
       if (p === '/manifest.webmanifest') return new Response(JSON.stringify(manifest(lang)), { headers: { ...BASE_HEADERS, 'content-type': 'application/manifest+json' } });
       if (p.startsWith('/vendor/') || p.startsWith('/fonts/')) return asset(p.slice(1)) ?? json({ ok: false, error: 'not_found' }, 404);
+      // the Android app: the latest build, and its version for the app's update check
+      if (p === '/app/HeyNav.apk') { const a = asset('app/HeyNav.apk'); if (!a) return json({ ok: false, error: 'not_found' }, 404); const h = new Headers(a.headers); h.set('content-disposition', 'attachment; filename="HeyNav.apk"'); h.set('cache-control', 'no-cache'); return new Response(a.body, { headers: h }); }
+      if (p === '/api/app') return json({ ok: true, ...APP_VERSION, url: `${url.origin}/app/HeyNav.apk` });
       if (p === '/api/place/photo') return await photo(req, env, url);
       if (p === '/api/logo') return await logo(req, env, url, ctx);
       if (p.startsWith('/t/')) return validId(p.slice(3)) ? page(tripPage(lang, p.slice(3))) : json({ ok: false, error: 'not_found' }, 404);
@@ -506,7 +511,7 @@ export default {
         if (p === '/api/search') return await search(req, env, url, lang, ctx);
         if (p === '/api/route') return await route(req, env, url, lang);
         // trafficLayer: TomTom's flow tiles come back empty for Israel, so the layer is off.
-        if (p === '/api/config') return json({ ok: true, traffic: !!env.TOMTOM_KEY, trafficLayer: false, reports: !!env.REPORTS });
+        if (p === '/api/config') return json({ ok: true, build: BUILD, traffic: !!env.TOMTOM_KEY, trafficLayer: false, reports: !!env.REPORTS });
         if (p === '/api/reports' || p === '/api/report' || p === '/api/report/vote') return await reports(req, env, url, p);
         if (p === '/api/cameras') return await cameras(ctx, env);
         if (p === '/api/fuel') return await fuel(req, env, url, lang);
