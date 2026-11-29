@@ -436,7 +436,7 @@ function sigImage(){const c=document.createElement('canvas');c.width=28;c.height
 async function loadSignals(tiles,tries,force){tries=tries||0;const now=Date.now();const need=tiles.filter(t=>!sigTiles[t]&&(force||tries||!(now-(sigMiss[t]||0)<60000))).slice(0,36);if(!need.length){drawSignals();return;}
   for(let i=0;i<need.length;i+=12){const part=need.slice(i,i+12);try{const d=await api('/api/signals?tiles='+part.join(';'));for(const t of part){if(d.tiles&&d.tiles[t])sigTiles[t]=d.tiles[t];else sigMiss[t]=Date.now();}}catch(e){for(const t of part)sigMiss[t]=Date.now();}}
   drawSignals();
-  if(tries<3&&need.some(t=>!sigTiles[t]))setTimeout(()=>loadSignals(tiles,tries+1),8000*(tries+1));}
+  if(tries<5&&need.some(t=>!sigTiles[t]))setTimeout(()=>loadSignals(tiles,tries+1),6000+tries*4000);}
 function routeTiles(g){const set=new Set(),step=Math.max(1,Math.floor(g.length/600));for(let i=0;i<g.length;i+=step)set.add(sigTile(g[i][0],g[i][1]));const e=g[g.length-1];set.add(sigTile(e[0],e[1]));return [...set].slice(0,60);}
 function sigRoute(){if(!route||mode==='browse'||sigFor===route)return;sigFor=route;sigCount=null;loadSignals(routeTiles(route.geometry),0,true);}
 function drawSignals(){const s=map.getSource('signals');if(!s)return;const pts=[];for(const t in sigTiles)pts.push(...sigTiles[t]);

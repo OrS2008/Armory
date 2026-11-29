@@ -594,7 +594,7 @@ export default {
           const tiles = [...new Set((url.searchParams.get('tiles') ?? '').split(';').filter(Boolean))];
           if (!tiles.length || tiles.length > 12 || !tiles.every(validTile)) return json({ ok: false, error: 'bad_tiles' }, 400);
           if (await limited(env, req, 'g')) return json({ ok: false, error: 'rate_limited' }, 429);
-          const got = await signalsFor(env.REPORTS, tiles, UA, env.OVERPASS_BASE);
+          const got = await signalsFor(env.REPORTS, tiles, UA, env.OVERPASS_BASE, (job) => ctx.waitUntil(job));
           return json({ ok: true, tiles: got }, 200, Object.values(got).every(Boolean) ? 'private, max-age=86400' : 'no-store');
         }
         if (p === '/api/prices' || p === '/api/price') return await prices(req, env, url, p);
