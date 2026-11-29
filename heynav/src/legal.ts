@@ -39,7 +39,7 @@ const PRIVACY: Record<Lang, Doc> = {
         'מיקרופון: לחיפוש בקול, רק כשלוחצים על כפתור המיקרופון. זיהוי הדיבור נעשה על ידי שירות הדיבור של הטלפון או הדפדפן (לרוב של Google, ובחלק מהדפדפנים הקול נשלח לשירות שלהם). HeyNav מקבלת רק את הטקסט, לא מקליטה ולא שומרת הקלטות. אותו דבר חל גם בדפדפן.',
         'גישה להתראות (רק אם הפעלת): כדי להציג על מסך הניווט מאיזו אפליקציה הגיעה הודעה וממי. המידע מוצג בטלפון בלבד ולא נשלח לשום שרת.',
       ]],
-      ['8. עוגיות ומעקב', ['יש עוגייה אחת בלבד: עוגיית החיבור לחשבון, למי שמחובר. אין פרסומות, אין עוגיות פרסום, ואין כלי מעקב או אנליטיקס.']],
+      ['8. עוגיות ומעקב', ['יש שתי עוגיות בלבד: עוגיית החיבור לחשבון (למי שמחובר) ועוגיית שפת התצוגה (אם בחרת שפה). אין פרסומות, אין עוגיות פרסום, ואין כלי מעקב או אנליטיקס.']],
       ['9. ספקים חיצוניים', [
         'כדי לחשב מסלולים, לחפש ולהציג מפה, השרת שלנו שולח לספקים את הנקודות הנדרשות בלבד, בלי שם ובלי מייל: OSRM ו-Valhalla (מסלולים), Photon ו-Nominatim (חיפוש), Overpass (תחנות דלק ורמזורים, לפי אזור של כ-5 ק"מ ולא לפי המיקום המדויק), TomTom (תנועה, נתיבים, מגבלות מהירות, כתובות ומקומות).',
         'אריחי המפה נטענים ישירות מהדפדפן מ-OpenFreeMap, ולכן הם רואים את כתובת ה-IP שלך.',
@@ -82,7 +82,7 @@ const PRIVACY: Record<Lang, Doc> = {
         'Microphone: for voice search, only when you tap the microphone button. Speech is recognised by the phone\'s or browser\'s speech service (usually Google\'s; some browsers send the audio to their own service). HeyNav receives only the text and does not record or keep audio. The same applies in the browser.',
         'Notification access (only if you turn it on): to show on the navigation screen which app a message came from and who sent it. This is shown on the phone only and never sent to any server.',
       ]],
-      ['8. Cookies and tracking', ['There is a single cookie: the account sign-in cookie, for signed-in users. No ads, no advertising cookies, no tracking or analytics tools.']],
+      ['8. Cookies and tracking', ['There are only two cookies: the account sign-in cookie (for signed-in users) and the display-language cookie (if you chose a language). No ads, no advertising cookies, no tracking or analytics tools.']],
       ['9. Outside services', [
         'To plan routes, search and draw the map, our server sends providers only the points needed, never a name or email: OSRM and Valhalla (routing), Photon and Nominatim (search), Overpass (fuel stations and traffic lights, by an area of about 5 km, not your exact position), TomTom (traffic, lanes, speed limits, addresses and places).',
         'Map tiles are loaded by your browser directly from OpenFreeMap, which therefore sees your IP address.',

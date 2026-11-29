@@ -33,10 +33,10 @@ const CSS = `${FONTS}
  */
 :root{
   /* colour */
-  --bg:#f1f3f5;--card:#ffffff;--card2:#f6f7f9;--fg:#0f172a;--fg2:#334155;--muted:#64748b;--faint:#94a3b8;
+  --bg:#f1f3f5;--card:#ffffff;--card2:#f6f7f9;--fg:#0f172a;--fg2:#334155;--muted:#5b6577;--faint:#636e7f; /* text colours pass 4.5:1 on every surface */
   --line:#e6e9ee;--line2:#d7dce3;
   --brand:#14b8a6;--brand2:#2dd4bf;--brand-ink:#0f766e;--brand-soft:#e6f8f5;--brand-soft2:#ccf2eb;--on-brand:#053d37;
-  --ok:#16a34a;--bad:#dc4b3e;--warn:#d97706;
+  --ok:#15803d;--bad:#c4372b;--warn:#d97706;
   /* type */
   --font:Rubik,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--mono:var(--font);--display:var(--font);
   --t-xs:.78rem;--t-sm:.9rem;--t-md:1rem;--t-lg:1.18rem;--t-xl:1.6rem;--t-2xl:2.1rem;
@@ -48,7 +48,7 @@ const CSS = `${FONTS}
   --glass:var(--card);--glass2:var(--card);--field:var(--card2);--act-fg:var(--on-brand);--solid:var(--brand);--accent:#3b82f6;
   --shadow:var(--sh-2);--shadow-sm:var(--sh-1);--grad:linear-gradient(135deg,var(--brand2),var(--brand));--grad-hot:linear-gradient(135deg,#f0786b,#dc4b3e);
   color-scheme:light}
-:root[data-theme=dark]{--bg:#0f1417;--card:#192125;--card2:#212b30;--fg:#eef2f4;--fg2:#cbd5db;--muted:#94a3ab;--faint:#6b7a82;--line:#26323a;--line2:#33414a;
+:root[data-theme=dark]{--ok:#22c55e;--bg:#0f1417;--card:#192125;--card2:#212b30;--fg:#eef2f4;--fg2:#cbd5db;--muted:#94a3ab;--faint:#8a979e;--line:#26323a;--line2:#33414a;
   --brand:#2dd4bf;--brand2:#5eead4;--brand-ink:#5eead4;--brand-soft:rgba(45,212,191,.12);--brand-soft2:rgba(45,212,191,.2);--on-brand:#042f2b;--bad:#f07167;
   --sh-1:0 1px 2px rgba(0,0,0,.3);--sh-2:0 8px 24px rgba(0,0,0,.35);--sh-3:0 16px 44px rgba(0,0,0,.45);color-scheme:dark}
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:400 17px/1.45 var(--font);-webkit-text-size-adjust:100%}
