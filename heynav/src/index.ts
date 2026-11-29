@@ -235,16 +235,26 @@ async function logo(req: Request, env: Env, url: URL, ctx: ExecutionContext) {
   const host = (url.searchParams.get('d') ?? '').toLowerCase().replace(/^www\./, '');
   if (!validHost(host)) return json({ ok: false, error: 'bad_host' }, 400);
   const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
-  const key = new Request(`https://cache.heynav/logo/v1/${host}`);
+  const key = new Request(`https://cache.heynav/logo/v2/${host}`);
   const hit = cache ? await cache.match(key) : undefined;
   if (hit) return hit;
   if (await limited(env, req, 'g')) return json({ ok: false, error: 'rate_limited' }, 429);
-  const u = `${env.LOGO_BASE ?? 'https://t1.gstatic.com/faviconV2'}?client=SOCIAL&type=FAVICON&url=${encodeURIComponent('https://' + host)}&size=128`;
-  const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(8000) }).catch(() => null);
-  const type = r?.headers.get('content-type') ?? '';
-  const ok = !!r?.ok && /^image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon|gif)$/.test(type);
-  const body = ok ? await r!.arrayBuffer() : null;
-  const res = body && body.byteLength > 100 && body.byteLength < 300000
+  // the largest icon the site has; then any size; then DuckDuckGo's copy. A miss (404) means "no logo".
+  const base = env.LOGO_BASE ?? 'https://t1.gstatic.com/faviconV2';
+  const tries = [
+    `${base}?client=SOCIAL&type=FAVICON&url=${encodeURIComponent('https://' + host)}&size=128`,
+    `${base}?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE&url=${encodeURIComponent('https://www.' + host)}&size=128`,
+    `https://icons.duckduckgo.com/ip3/${host}.ico`,
+  ];
+  let body: ArrayBuffer | null = null, type = '';
+  for (const u of tries) {
+    const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(6000) }).catch(() => null);
+    type = r?.headers.get('content-type') ?? '';
+    if (!r?.ok || !/^image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon|gif)$/.test(type)) continue;
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength > 300) { body = buf; break; } // tiny files are the services' blank placeholders
+  }
+  const res = body && body.byteLength < 300000
     ? new Response(body, { headers: { ...BASE_HEADERS, 'content-type': type, 'cache-control': 'public, max-age=604800', 'cross-origin-resource-policy': 'same-origin' } })
     : new Response(null, { status: 404, headers: { ...BASE_HEADERS, 'cache-control': 'public, max-age=86400' } });
   if (cache) ctx.waitUntil(cache.put(key, res.clone()));
