@@ -17,6 +17,7 @@ import { getCameras } from './cameras';
 import { incidents, timeRoute, trafficTile } from './traffic';
 import { fuelOnRoute, fuelTomTom } from './fuel';
 import { placeInfo, placePhoto } from './place';
+import { geocodeAddress, hasHouseNumber } from './geocode';
 import { FUELS, official, pricesAt, setPrice, validPrice, type Fuel } from './prices';
 import { areasOnRoute, valhallaRoutes } from './valhalla';
 import { KINDS, addReport, listReports, vote, type Kind } from './reports';
@@ -114,12 +115,16 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
   if (lat != null && lon != null) { u.searchParams.set('lat', lat.toFixed(2)); u.searchParams.set('lon', lon.toFixed(2)); }
 
   const cache = (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches?.default;
-  const key = new Request(`https://cache.heynav/search/v4?${u.searchParams}`);
+  const key = new Request(`https://cache.heynav/search/v5?${u.searchParams}`);
   const hit = cache ? await cache.match(key) : undefined;
   if (hit) return json(await hit.json(), 200, 'private, max-age=300');
 
   // Photon's origin intermittently refuses Workers traffic (HTTP 521): retry a couple
   // of times, then fall back to Nominatim (OpenStreetMap's own geocoder).
+  // a house number: TomTom knows the buildings (asked alongside Photon, not after it)
+  const houses = env.TOMTOM_KEY && hasHouseNumber(q)
+    ? geocodeAddress(env.TOMTOM_KEY, q, lang, lat, lon, env.TOMTOM_BASE).catch((e) => { console.error('search: geocode', String(e)); return [] as Place[]; })
+    : Promise.resolve([] as Place[]);
   let places: Place[] | null = null;
   for (let attempt = 0; attempt < 3 && !places; attempt++) {
     if (attempt) await new Promise((res) => setTimeout(res, attempt * 200));
@@ -137,7 +142,9 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
     } else console.error('search: photon', r?.status ?? 'network');
   }
   if (!places) places = await nominatim(env, q, lang, lat, lon);
-  if (!places) return json({ ok: false, error: 'upstream' }, 502);
+  const exact = await houses;
+  if (!places && !exact.length) return json({ ok: false, error: 'upstream' }, 502);
+  places = [...exact, ...(places ?? [])];
   const seen = new Set<string>();
   places = places.filter((p) => {
     const k = `${p.name}|${p.detail}`;
@@ -145,7 +152,8 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
     seen.add(k);
     return true;
   });
-  const body = { ok: true, places: lat != null && lon != null ? nearFirst(places, lat, lon) : places };
+  const n = places.filter((p) => exact.includes(p)).length, rest = places.slice(n);
+  const body = { ok: true, places: [...places.slice(0, n), ...(lat != null && lon != null ? nearFirst(rest, lat, lon) : rest)] };
   if (cache) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), { headers: { 'cache-control': 'max-age=86400' } })));
   return json(body, 200, 'private, max-age=300');
 }
