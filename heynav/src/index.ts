@@ -24,6 +24,7 @@ import { CATS, nearby, type Cat } from './near';
 import { createTrip, readTrip, updateTrip, validId } from './trips';
 import { tripPage } from './share';
 import { validHost } from './brands';
+import { findLogo } from './logo';
 
 export interface Env {
   RL_API?: RateLimit;
@@ -235,32 +236,15 @@ async function logo(req: Request, env: Env, url: URL, ctx: ExecutionContext) {
   const host = (url.searchParams.get('d') ?? '').toLowerCase().replace(/^www\./, '');
   if (!validHost(host)) return json({ ok: false, error: 'bad_host' }, 400);
   const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
-  const key = new Request(`https://cache.heynav/logo/v3/${host}`);
+  const key = new Request(`https://cache.heynav/logo/v4/${host}`);
   const hit = cache ? await cache.match(key) : undefined;
   if (hit) return hit;
   if (await limited(env, req, 'g')) return json({ ok: false, error: 'rate_limited' }, 429);
-  // the largest icon the site has; then any size; then DuckDuckGo's copy. A miss (404) means "no logo".
-  const base = env.LOGO_BASE ?? 'https://t1.gstatic.com/faviconV2';
-  const tries = [
-    `${base}?client=SOCIAL&type=FAVICON&url=${encodeURIComponent('https://' + host)}&size=128`,
-    `${base}?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE&url=${encodeURIComponent('https://www.' + host)}&size=128`,
-    `https://icons.duckduckgo.com/ip3/${host}.ico`,
-  ];
-  let body: ArrayBuffer | null = null, type = '';
-  for (const u of tries) {
-    const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(6000) }).catch(() => null);
-    type = r?.headers.get('content-type') ?? '';
-    if (!r?.ok || !/^image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon|gif)$/.test(type)) continue;
-    const buf = await r.arrayBuffer();
-    if (buf.byteLength <= 300) continue; // the services' blank placeholders
-    // a 16 px favicon is no logo: try the next source
-    const b8 = new Uint8Array(buf, 0, 24);
-    if (b8[0] === 0x89 && b8[1] === 0x50 && ((b8[16]! << 24) | (b8[17]! << 16) | (b8[18]! << 8) | b8[19]!) < 32) continue;
-    body = buf;
-    break;
-  }
-  const res = body && body.byteLength < 300000
-    ? new Response(body, { headers: { ...BASE_HEADERS, 'content-type': type, 'cache-control': 'public, max-age=604800', 'cross-origin-resource-policy': 'same-origin' } })
+  const f = await findLogo(host, UA, env.LOGO_BASE);
+  const res = f
+    ? new Response(f.body, { headers: { ...BASE_HEADERS, 'content-type': f.type, 'cache-control': 'public, max-age=604800', 'cross-origin-resource-policy': 'same-origin',
+      // an SVG is shown only as an image, but never let it run anything if opened directly
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" } })
     : new Response(null, { status: 404, headers: { ...BASE_HEADERS, 'cache-control': 'public, max-age=86400' } });
   if (cache) ctx.waitUntil(cache.put(key, res.clone()));
   return res;

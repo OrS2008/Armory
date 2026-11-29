@@ -435,7 +435,7 @@ function imgData(draw){const cv=document.createElement('canvas');cv.width=96;cv.
 function brandBadge(b){if(b.id in badges)return Promise.resolve(badges[b.id]);
   const col=POI_BY[brandCat(b)]?POI_BY[brandCat(b)][1]:'#2e8b7e';
   return new Promise(res=>{const im=new Image();const t=setTimeout(()=>res(null),4000);
-    im.onload=()=>{clearTimeout(t);const w=im.naturalWidth,h=im.naturalHeight;if(w<24){badges[b.id]=null;return res(null);}
+    im.onload=()=>{clearTimeout(t);const w=im.naturalWidth||128,h=im.naturalHeight||128;if(im.naturalWidth&&w<24){badges[b.id]=null;return res(null);} // an SVG may report no size
       badges[b.id]=imgData(g=>{g.beginPath();g.arc(48,48,43,0,Math.PI*2);g.fillStyle='#fff';g.fill();g.lineWidth=5;g.strokeStyle=col;g.stroke();
         g.save();g.beginPath();g.arc(48,48,38,0,Math.PI*2);g.clip();const sc=56/Math.max(w,h);g.drawImage(im,48-w*sc/2,48-h*sc/2,w*sc,h*sc);g.restore();});res(badges[b.id]);};
     im.onerror=()=>{clearTimeout(t);badges[b.id]=null;res(null);};im.src=logoUrl(b.d);});}
@@ -445,7 +445,7 @@ map.setMissingStyleImageResolver(async(id)=>{if(!id.startsWith('brand-'))return;
   if(!img){const imgs=await poiImages();const ci=imgs[POI.findIndex(x=>x[0]===brandCat(b))];img=imgData(g=>{if(ci)g.drawImage(ci,0,0,96,96);});}
   if(!map.hasImage(id))map.addImage(id,img,{pixelRatio:2});});
 /** A small logo for list rows (fuel on the way, places nearby), when the place is a known chain. */
-function logoIc(ic,name,cls){const b=brandOf(name||'',cls);if(!b)return;const im=new Image();im.alt='';im.onload=()=>{if(im.naturalWidth<24)return;ic.textContent='';ic.classList.add('brand');ic.appendChild(im);};im.src=logoUrl(b.d);}
+function logoIc(ic,name,cls){const b=brandOf(name||'',cls);if(!b)return;const im=new Image();im.alt='';im.onload=()=>{if(im.naturalWidth&&im.naturalWidth<24)return;ic.textContent='';ic.classList.add('brand');ic.appendChild(im);};im.src=logoUrl(b.d);}
 function poiImages(){return Promise.all(POI.map(([k,col,,d])=>poiImgs[(dark()?'d':'l')+k]||(poiImgs[(dark()?'d':'l')+k]=new Promise(res=>{const im=new Image(96,96);im.onload=()=>res(im);im.onerror=()=>res(null);im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(poiIcon(col,d,96));}))));}
 const POI_LAYERS=['hn-poi-1','hn-poi-2','hn-poi-3'];
 async function addPois(){const imgs=await poiImages();
@@ -479,7 +479,7 @@ let placeSeq=0;
 function openPlace(pl){const seq=++placeSeq;const col=POI_BY[pl.cat]?POI_BY[pl.cat][1]:'#2e8b7e',glyph=POI_BY[pl.cat]?POI_BY[pl.cat][3]:'';
   const hero=$('#plhero');hero.style.setProperty('--pc',col);hero.innerHTML=poiIcon(col,glyph,84);hero.classList.remove('photo');
   // the chain's logo instead of the generic glyph (also over the photo, if one comes)
-  let logo=null;const showLogo=(d,min)=>{const im=new Image();im.alt='';im.onload=()=>{if(seq!==placeSeq||im.naturalWidth<min||logo)return;logo=document.createElement('span');logo.className='logo';logo.appendChild(im);
+  let logo=null;const showLogo=(d,min)=>{const im=new Image();im.alt='';im.onload=()=>{if(seq!==placeSeq||(im.naturalWidth&&im.naturalWidth<min)||logo)return;logo=document.createElement('span');logo.className='logo';logo.appendChild(im);
       if(hero.classList.contains('photo'))hero.appendChild(logo);else{hero.textContent='';hero.appendChild(logo);}};im.src=logoUrl(d);};
   const br=brandOf(pl.raw||pl.name||'',pl.cls);if(br)showLogo(br.d,24);
   $('#plname').textContent=pl.name||L['poi_'+pl.cat]||L.pin_name;$('#plcat').textContent=L['poi_'+pl.cat]||'';$('#plcat').hidden=!pl.name;$('#plcat').style.setProperty('--pc',col);
