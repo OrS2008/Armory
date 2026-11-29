@@ -663,7 +663,7 @@ function setCar(pos,bearing,arrow){
 // ---------- state
 let stop=null,stopMarker=null,mode='browse',fix=null,dest=null,route=null,trk=null,follow=true,muted=store.get('hn_muted',false),sim=null,lastReroute=0,rerouting=false,lastProg=null,firstFix=true,wake=null;
 const show=(id,on)=>{$(id).hidden=!on;};
-function setMode(m){mode=m;if(m!=='nav'&&m!=='preview')sigFor=null;if(typeof drawSignals==='function')try{drawSignals();}catch(e){}if(m==='browse'&&newBuild)setTimeout(()=>location.reload(),300);if(typeof poiMode==='function')try{poiMode();}catch(e){}document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
+function setMode(m){mode=m;if(m!=='nav'&&m!=='preview')sigFor=null;if(typeof drawSignals==='function')try{drawSignals();if(map.getLayer('sig-all'))map.setLayoutProperty('sig-all','visibility',m==='nav'?'none':'visible');}catch(e){}if(m==='browse'&&newBuild)setTimeout(()=>location.reload(),300);if(typeof poiMode==='function')try{poiMode();}catch(e){}document.body.classList.toggle('nav',m==='nav');document.body.classList.toggle('preview',m==='preview');show('#search',m==='browse');show('#preview',m==='preview');show('#fabs',m!=='preview');
   show('#banner',m==='nav');if(m!=='nav'){show('#voicepop',false);show('#morepop',false);}show('#navbar',m==='nav');show('#mute',m==='nav');show('#openfuel',m==='nav');show('#simb',m==='nav'&&!!sim);if(m!=='nav')show('#recenter',false);if(m==='browse')show('#arrived',false);}
 
 // ---------- GPS
