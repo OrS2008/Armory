@@ -421,8 +421,9 @@ const poiIcon=(col,d,size)=>'<svg xmlns="http://www.w3.org/2000/svg" width="'+si
 const poiImgs={};
 // ---------- chain logos (Aroma, Paz, Shufersal…): on the map badges, the place card and the lists
 const NAMES=['concat',['coalesce',['get','name'],''],'|',['coalesce',['get','name:en'],''],'|',['coalesce',['get','name:he'],'']];
-const CLS_CAT={fuel:'fuel',cafe:'cafe',grocery:'grocery',pharmacy:'pharmacy',bank:'bank',hospital:'health'};
-const brandCat=(b)=>b.id==='tesla'?'charge':CLS_CAT[b.cls[0]]||'food';
+const CLS_CAT={fuel:'fuel',cafe:'cafe',grocery:'grocery',pharmacy:'pharmacy',bank:'bank',hospital:'health',lodging:'hotel',shop:'mall',parking:'parking'};
+const EV=new Set(['tesla','evedge','afcon','gnrgy','ionity']);
+const brandCat=(b)=>EV.has(b.id)?'charge':CLS_CAT[b.cls[0]]||'food';
 function brandIcon(){const e=['case'];
   for(const b of BRANDS){e.push(['all',['in',C,['literal',b.cls]],['any'].concat(b.keys.map(k=>['in',k,NAMES]))],'brand-'+b.id);}
   e.push(['concat','hn-',POI_CAT]);return e;}
