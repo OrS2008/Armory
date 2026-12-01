@@ -17,7 +17,7 @@ import { getCameras } from './cameras';
 import { incidents, timeRoute, trafficTile } from './traffic';
 import { fuelOnRoute, fuelTomTom } from './fuel';
 import { placeInfo, placePhoto } from './place';
-import { geocodeAddress, hasHouseNumber } from './geocode';
+import { geocodeAddress, hasHouseNumber, fitsAll, queryWords, searchBusinesses } from './geocode';
 import { addPoints, mailAllowed, changePassword, cleanData, deleteAccount, login, logout, me, register, resendCode, resetPassword, saveData, saveProfile, sessionCookie, verify } from './accounts';
 import { canMail, sendCode } from './mail';
 import { legalPage } from './legal';
@@ -128,7 +128,7 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
   if (lat != null && lon != null) { u.searchParams.set('lat', lat.toFixed(2)); u.searchParams.set('lon', lon.toFixed(2)); }
 
   const cache = (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches?.default;
-  const key = new Request(`https://cache.heynav/search/v6?${u.searchParams}`);
+  const key = new Request(`https://cache.heynav/search/v7?${u.searchParams}`);
   const hit = cache ? await cache.match(key) : undefined;
   if (hit) return json(await hit.json(), 200, 'private, max-age=300');
 
@@ -157,7 +157,15 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
   if (!places) places = await nominatim(env, q, lang, lat, lon);
   const exact = await houses;
   if (!places && !exact.length) return json({ ok: false, error: 'upstream' }, 502);
-  places = [...exact, ...(places ?? [])];
+  // a business with a place ("סופר פארם קריית אריה"): if nothing found so far has every word, TomTom's business search too
+  const words = queryWords(q);
+  let biz: Place[] = [];
+  if (env.TOMTOM_KEY && !exact.length && words.length >= 2 && !(places ?? []).slice(0, 3).some((p) => fitsAll(words, p))) {
+    biz = await searchBusinesses(env.TOMTOM_KEY, q, lang, lat, lon, env.TOMTOM_BASE).catch((e) => { console.error('search: business', String(e)); return [] as Place[]; });
+  }
+  // places that mention every word come first (in the order the services gave them)
+  const all = [...biz, ...(places ?? [])];
+  places = [...exact, ...all.filter((p) => fitsAll(words, p)), ...all.filter((p) => !fitsAll(words, p))];
   const seen = new Set<string>();
   places = places.filter((p) => {
     const k = `${p.name}|${p.detail}`;
@@ -165,8 +173,10 @@ async function search(req: Request, env: Env, url: URL, lang: Lang, ctx: Executi
     seen.add(k);
     return true;
   });
-  const n = places.filter((p) => exact.includes(p)).length, rest = places.slice(n);
-  const body = { ok: true, places: [...places.slice(0, n), ...(lat != null && lon != null ? nearFirst(rest, lat, lon) : rest)] };
+  // exact addresses first; then places with every word, then the rest, each group nearest first
+  const near = (l: Place[]) => (lat != null && lon != null ? nearFirst(l, lat, lon) : l);
+  const rest = places.filter((p) => !exact.includes(p));
+  const body = { ok: true, places: [...places.filter((p) => exact.includes(p)), ...near(rest.filter((p) => fitsAll(words, p))), ...near(rest.filter((p) => !fitsAll(words, p)))] };
   if (cache) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), { headers: { 'cache-control': 'max-age=86400' } })));
   return json(body, 200, 'private, max-age=300');
 }

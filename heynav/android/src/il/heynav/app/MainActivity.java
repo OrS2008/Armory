@@ -16,7 +16,14 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -54,7 +61,11 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web = new WebView(this);
-        setContentView(web);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        blackStatusBar(root);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -90,6 +101,31 @@ public class MainActivity extends Activity {
         if (!hasLocation()) askLocation();
         if (state != null) web.restoreState(state); else web.loadUrl(SITE);
         checkUpdate();
+    }
+
+    /**
+     * The row at the top with the phone's clock: black, with white icons. Up to Android 14 the bar
+     * itself is painted; from Android 15 apps draw behind it, so the page starts just below it and
+     * the black behind the page shows through.
+     */
+    @SuppressWarnings("deprecation")
+    private void blackStatusBar(View root) {
+        Window w = getWindow();
+        w.setStatusBarColor(Color.BLACK);
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((v, ins) -> {
+                Insets bar = ins.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(0, bar.top, 0, 0);
+                return ins;
+            });
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        } else {
+            View d = w.getDecorView();
+            d.setSystemUiVisibility(d.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
     }
 
     /**

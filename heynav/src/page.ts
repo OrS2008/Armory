@@ -637,9 +637,11 @@ async function addPois(){const imgs=await poiImages();
         visibility:opts.pois?'visible':'none'},
       paint:{'text-color':dark()?'#cfd9d5':'#3a4844','text-halo-color':dark()?'#161d1f':'#fff','text-halo-width':1.6,'icon-opacity':dark()?.9:1}});});
   poiMode();}
-function poiMode(){const on=opts.pois,nav=mode==='nav';POI_LAYERS.forEach(id=>{if(!map.getLayer(id))return;const v=on&&!(nav&&id!=='hn-poi-1');map.setLayoutProperty(id,'visibility',v?'visible':'none');});
-  // while driving the map stays calm: only fuel and chargers (the rest is one tap away in the menu)
-  if(map.getLayer('hn-poi-1'))map.setFilter('hn-poi-1',nav?['all',poiTier(1),['match',POI_CAT,['fuel','charge'],true,false]]:poiTier(1));
+function poiMode(){const on=opts.pois,nav=mode==='nav';
+  // while driving: businesses with their names (main and everyday places; the smallest ones only when browsing), a tap opens the card
+  POI_LAYERS.forEach(id=>{if(!map.getLayer(id))return;const v=on&&!(nav&&id==='hn-poi-3');map.setLayoutProperty(id,'visibility',v?'visible':'none');
+    try{map.setLayoutProperty(id,'icon-padding',nav?14:6);}catch(e){}});
+  if(map.getLayer('hn-poi-1'))map.setFilter('hn-poi-1',poiTier(1));
   if(map.getLayer('hn-3d'))try{map.setPaintProperty('hn-3d','fill-extrusion-opacity',nav?(dark()?.4:.28):(dark()?.7:.55));}catch(e){}}
 const poiCatOf=(p)=>{const c=p.class,sc=p.subclass;
   if(c==='lodging')return 'hotel';if(c==='shop'&&(sc==='mall'||sc==='department_store'))return 'mall';if(c==='fuel')return sc==='charging_station'?'charge':'fuel';

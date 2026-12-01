@@ -42,3 +42,39 @@ describe('addresses with a house number', () => {
     expect(seen.some((s) => s.startsWith('https://tt.test/search/2/geocode/'))).toBe(true);
   });
 });
+
+describe('businesses by name, with a place in the query', () => {
+  const photon = (list: [string, string, string][]) => ({ features: list.map(([name, street, city], i) => ({ geometry: { coordinates: [34.8 + i * 0.01, 32.0] }, properties: { name, street, city, osm_key: 'shop', osm_value: 'chemist' } })) });
+  const get = (q: string, env: object) => worker.fetch(new Request(`https://heynav.test/api/search?q=${encodeURIComponent(q)}&lat=32.106&lon=34.865`, { headers: { 'x-hn': '1' } }), env as never, ctx);
+
+  it('words and matching: hyphens, quotes and double letters do not matter', async () => {
+    const { queryWords, fitsAll } = await import('../src/geocode');
+    expect(queryWords('סופר פארם קרית אריה')).toEqual(['סופר', 'פארם', 'קרית', 'אריה']);
+    expect(fitsAll(queryWords('סופר פארם קריית אריה'), { name: 'סופר-פארם', detail: 'ז\'בוטינסקי 99, קרית אריה, פתח תקווה' })).toBe(true);
+    expect(fitsAll(queryWords('מקדונלדס'), { name: "מקדונלד'ס", detail: '' })).toBe(true);
+    expect(fitsAll(queryWords('סופר פארם קריית אריה'), { name: 'סופר-פארם', detail: 'חיים ויצמן 43, חולון' })).toBe(false);
+  });
+
+  it('a branch in the named area comes first, from TomTom business search', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: URL | string) => {
+      const s = String(u); asked.push(s);
+      if (s.includes('/poiSearch/')) return new Response(JSON.stringify({ results: [
+        { position: { lat: 32.106, lon: 34.862 }, poi: { name: 'סופר-פארם' }, address: { streetName: 'ז\'בוטינסקי', streetNumber: '99', municipalitySubdivision: 'קריית אריה', municipality: 'פתח תקווה', countryCode: 'IL' } },
+      ] }));
+      return new Response(JSON.stringify(photon([['סופר-פארם', 'חיים ויצמן 43', 'חולון'], ['סופר-פארם', 'בני גאון', 'נתניה']])));
+    }));
+    const d = await (await get('סופר פארם קריית אריה', { TOMTOM_KEY: 'K', TOMTOM_BASE: 'https://tt.test', SEARCH_BASE: 'https://photon.test/api' })).json() as { places: { name: string; detail: string }[] };
+    expect(d.places[0]).toMatchObject({ name: 'סופר-פארם', detail: "ז'בוטינסקי 99, קריית אריה, פתח תקווה" });
+    expect(d.places.length).toBe(3);
+    expect(asked.some((x) => x.includes('/poiSearch/'))).toBe(true);
+  });
+
+  it('TomTom is not asked when the free search already matches, or for a single word', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: URL | string) => { asked.push(String(u)); return new Response(JSON.stringify(photon([['ארומה', 'ראש פינה', 'פתח תקווה']]))); }));
+    await get('ארומה פתח תקווה', { TOMTOM_KEY: 'K', TOMTOM_BASE: 'https://tt.test', SEARCH_BASE: 'https://photon.test/api' });
+    await get('ארומה', { TOMTOM_KEY: 'K', TOMTOM_BASE: 'https://tt.test', SEARCH_BASE: 'https://photon.test/api' });
+    expect(asked.some((x) => x.includes('tt.test'))).toBe(false);
+  });
+});

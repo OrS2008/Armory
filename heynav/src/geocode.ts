@@ -57,3 +57,39 @@ export async function geocodeAddress(key: string, q: string, lang: Lang, lat: nu
   if (!r.ok) throw new Error(`geocode ${r.status}`);
   return placesFromTomTom(((await r.json()) as { results?: TTAddr[] }).results ?? [], q);
 }
+
+/**
+ * Businesses by name with a place in the query ("סופר פארם קריית אריה"): when the free search
+ * has nothing matching every word, TomTom's business search is asked too (it knows shops and
+ * neighbourhoods). Only for such queries, so the daily TomTom allowance is not spent on typing.
+ */
+const fold = (s: string) => s.toLowerCase().replace(/["'׳״`.\-–,()]/g, ' ').replace(/יי/g, 'י').replace(/וו/g, 'ו').replace(/\s+/g, ' ').trim();
+/** The words of a query that carry meaning (two letters or more). */
+export function queryWords(q: string): string[] { return fold(q).split(' ').filter((w) => w.length >= 2); }
+/** Does the place mention every word (name, address, neighbourhood; spaces ignored)? */
+export function fitsAll(words: string[], p: { name: string; detail: string }): boolean {
+  const h = fold(`${p.name} ${p.detail}`), flat = h.replace(/ /g, '');
+  return words.every((w) => h.includes(w) || flat.includes(w));
+}
+
+interface TTPoi { position: { lat: number; lon: number }; poi?: { name?: string }; address?: { streetName?: string; streetNumber?: string; municipality?: string; municipalitySubdivision?: string; countryCode?: string; country?: string } }
+
+export function placesFromPoi(results: TTPoi[]): Place[] {
+  return results.filter((r) => r.poi?.name && r.position).map((r) => {
+    const a = r.address ?? {};
+    const street = [a.streetName, a.streetNumber].filter(Boolean).join(' ');
+    const area = a.municipalitySubdivision && a.municipalitySubdivision !== a.municipality ? a.municipalitySubdivision : '';
+    return { name: r.poi!.name!.trim(), detail: [street, area, a.municipality ?? '', a.countryCode && a.countryCode !== 'IL' ? a.country ?? '' : ''].filter(Boolean).join(', '), lon: r.position.lon, lat: r.position.lat };
+  });
+}
+
+export async function searchBusinesses(key: string, q: string, lang: Lang, lat: number | null, lon: number | null, base = API): Promise<Place[]> {
+  const u = new URL(`${base}/search/2/poiSearch/${encodeURIComponent(q)}.json`);
+  u.searchParams.set('key', key);
+  u.searchParams.set('limit', '6');
+  u.searchParams.set('language', lang === 'he' ? 'he-IL' : 'en-GB');
+  if (lat != null && lon != null) { u.searchParams.set('lat', lat.toFixed(3)); u.searchParams.set('lon', lon.toFixed(3)); }
+  const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`poiSearch ${r.status}`);
+  return placesFromPoi(((await r.json()) as { results?: TTPoi[] }).results ?? []);
+}
